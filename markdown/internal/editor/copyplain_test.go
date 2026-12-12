@@ -286,3 +286,47 @@ func TestCopyPlainTextDefaultOptionPreservesInAppRichPaste(t *testing.T) {
 		t.Fatalf("multi-block Cmd+C with CopyPlainText=true = %q; want %q", got, want)
 	}
 }
+
+// 同一段文字被其他应用重新复制时，不能误用之前的内部结构。
+func TestFolioClipboardGeneration(t *testing.T) {
+	old := clipboardGeneration
+	gen := uintptr(7)
+	clipboardGeneration = func() uintptr { return gen }
+	defer func() {
+		clipboardGeneration = old
+		localFragment.generation = 0
+		localFragment.text = ""
+		localFragment.data = ""
+	}()
+	e := New("**alpha**")
+	tt := ui.NewTester(func() { View(e, Options{Folio: true, Width: 680, Theme: ui.Current().Theme()}) }, 720, 480)
+	focus(e, tt)
+	e.SetSelection(0, 5)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if localFragment.generation != gen || localFragment.data == "" {
+		t.Fatal("missing internal fragment")
+	}
+	src := tt.Clipboard()
+	paste := func() string {
+		dst := New("")
+		test := ui.NewTester(func() { View(dst, Options{Folio: true, Width: 680, Theme: ui.Current().Theme()}) }, 720, 480)
+		focus(dst, test)
+		test.SetClipboard(src)
+		test.Key(ui.Cmd, ui.KeyV)
+		return ExportMarkdown(dst.Doc)
+	}
+	if got := paste(); !strings.Contains(got, "**alpha**") {
+		t.Fatal(got)
+	}
+	gen++
+	// 使纯文本与本地片段包含的内容不同，区分导入与直接复用。
+	localFragment.text = "new"
+	src = "new"
+	if got := paste(); strings.TrimSpace(got) != "new" {
+		t.Fatal(got)
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
+	if localFragment.data != "" {
+		t.Fatal("plain copy retained private data")
+	}
+}
