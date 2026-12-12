@@ -13,10 +13,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	u "github.com/egoist/mygo/ui"
-	"math"
-	"path/filepath"
 
-	"time"
+	"path/filepath"
 )
 
 func label(text string, size float32, c s.Color) {
@@ -38,55 +36,20 @@ func (a *App) show(panel string) {
 	if !a.available() {
 		return
 	}
+	a.stopPaging()
 	a.opening++
 	a.panel = panel
 	a.field = u.NewSignal("")
 	if panel == "settings" {
-		a.field.Set(a.Writing.Font)
-	}
-	if panel == "key" {
-		a.field.Set(a.Hotkey)
+		a.settingsScroll = u.NewScrollState()
 	}
 	if panel == "" && a.doc() != nil {
 		a.doc().Editor.Focus()
 	}
 	a.redraw()
 }
-func (a *App) history(back bool) {
-	if w := a.space(); w != nil {
-		if back && len(w.Back) > 0 {
-			a.open(w.Back[len(w.Back)-1], false, -1)
-		} else if !back && len(w.Forward) > 0 {
-			a.open(w.Forward[len(w.Forward)-1], false, 2)
-		}
-	}
-}
-// 待调整：参考 ArcMD b0e9c68 internal/app/spaceswitch.go，替换累计阈值后瞬切。
-// 侧栏内双指横滑时，工作区标题与日历或文件树整页跟手。固定顶栏框架，
-// 不拖动整篇正文。手势开始先判方向，保留纵向滚动及正文横向操作。
-// 松手结合末段速度和位移决定翻一页或回原位，沿用释放速度平滑收敛，
-// 首尾有阻尼，忽略惯性重复翻页。取消不改变活动文档。确认后同步标题与编辑现场。
-// 保护输入法组合、待保存内容、选区和撤销历史。支持减少动态效果。
-// 验证快扫、慢拖、反向取消、跨工作区返回、⌘J 与单工作区边界。
-func (a *App) swipeSpace(e u.ScrollEvent) bool {
-	if len(a.Spaces) < 2 || !e.Precise || e.Momentum || math.Abs(float64(e.DX)) <= math.Abs(float64(e.DY))*2 {
-		return false
-	}
-	if time.Since(a.lastSwipe) > 300*time.Millisecond {
-		a.swipe = 0
-	}
-	a.lastSwipe = time.Now()
-	if math.Abs(float64(a.swipe)) < 80 {
-		a.swipe += e.DX
-		if a.swipe >= 80 {
-			a.activate(a.Active + 1)
-		} else if a.swipe <= -80 {
-			a.activate(a.Active - 1)
-		}
-	}
-	return true
-}
-// 待调整：日记顶栏仅显示日期与星期，省去重复的 Journal；普通文档保留路径。
+
+// 日记顶栏仅显示日期与星期，省去重复的 Journal；普通文档保留路径。
 // 顶栏约 46 pt，按系统窗口控制区与实际侧栏宽度布局。panel-left 靠侧栏右缘，
 // 折叠后避开系统按钮。标题从正文卡片左缘内缩约 16 pt，星期或父路径用次要色。
 // 保留空白拖窗区域。右侧仅 cloud-upload、ellipsis，短暂状态不挤动标题。
@@ -97,6 +60,7 @@ func (a *App) swipeSpace(e u.ScrollEvent) bool {
 func (a *App) View() {
 	c := u.Current()
 	u.Shortcut(u.Cmd, u.KeyJ, a.today)
+	u.Shortcut(u.Cmd, u.KeyComma, a.SettingsPanel)
 	u.Shortcut(u.Cmd, u.KeyS, func() { a.save(a.doc(), nil) })
 	u.Shortcut(u.Cmd, u.KeyN, func() {
 		if a.space() != nil && !a.space().Journal {
@@ -109,11 +73,6 @@ func (a *App) View() {
 			a.Window.Hide()
 		}
 	})
-	u.Shortcut(0, u.KeyEscape, func() {
-		if a.panel != "" {
-			a.show("")
-		}
-	})
 	type layout struct {
 		rev           int
 		width, height float32
@@ -122,44 +81,48 @@ func (a *App) View() {
 	u.DynamicOn(func() layout { z := c.Size().Get(); return layout{a.tick.Get(), z.Width, z.Height, c.Theme().Dark} }, func(l layout) {
 		dark := a.Appearance == 2 || a.Appearance == 0 && l.dark
 		a.height = l.height
+		if a.pendingAnchor && a.height > 0 {
+			a.anchor(a.month)
+		}
 		a.p = colors(dark)
 		a.theme = theme(dark)
 		p := a.p
 		w := a.space()
 		d := a.doc()
-		u.Themed(a.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.bar)).OnScroll(a.swipeSpace).Children(func() {
-			u.Row().Style(s.Height(54), s.Align(s.Center), s.Padding(0, 14, 0, 84), s.NoShrink(true)).Children(func() {
+		u.Themed(a.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.bar)).Children(func() {
+			u.Row().Style(s.Height(46), s.Align(s.Center), s.Padding(0, 12, 0, 0), s.NoShrink(true)).Children(func() {
+				left := float32(rail)
+				if a.hidden || w == nil {
+					left = 128
+				}
+				u.Row().DragWindow().Style(s.Width(left-44), s.Height(46))
 				if w != nil {
-					a.button("◫", func() {
+					a.icon("切换侧栏", iconSidebar, func() {
 						if a.available() {
 							a.hidden = !a.hidden
 							a.redraw()
 						}
-					}, true)
-					a.button("〈", func() { a.history(true) }, false)
-					a.button("〉", func() { a.history(false) }, false)
-				}
-				title := "Folio"
-				if w != nil {
-					title = filepath.Base(w.Root)
-					if w.Path != "" {
-						path := w.Path
-						if date, ok := journal.Parse(path); ok && w.Journal {
-							path = date.Format("2006 年 1 月 2 日")
-						}
-						title += "   /   " + path
-					}
-				}
-				u.Row().DragWindow().Style(s.Grow(1), s.MinWidth(0), s.Height(50), s.Align(s.Center), s.PaddingLeft(16)).Children(func() { label(title, 14, p.ink) })
-				if w != nil {
-					u.DynamicOn(a.status.Get, func(v string) {
-						if v != "" {
-							label(v, 12, p.accent)
-						}
 					})
-					a.button("提交并推送", a.inspect, false)
+				} else {
+					u.Box().Style(s.Width(32))
 				}
-				a.button("•••", func() { a.show("menu") }, true)
+				u.Row().DragWindow().Style(s.Grow(1), s.MinWidth(0), s.Height(46), s.Align(s.Center), s.PaddingLeft(28), s.Gap(14), s.Overflow(s.Clip)).Children(func() {
+					if w == nil {
+						label("Folio", 15, p.ink)
+						return
+					}
+					if date, ok := journal.Parse(w.Path); ok && w.Journal {
+						label(date.Format("2006 年 1 月 2 日"), 15, p.ink)
+						label("星期"+string([]rune("日一二三四五六")[date.Weekday()]), 14, p.muted)
+					} else if w.Path != "" {
+						label(filepath.Join(filepath.Base(w.Root), filepath.Dir(w.Path)), 14, p.muted)
+						label(filepath.Base(w.Path), 15, p.ink)
+					}
+				})
+				if w != nil {
+					a.icon("提交并推送", iconUpload, a.inspect)
+				}
+				a.icon("更多", iconEllipsis, nil)
 			})
 			u.DynamicOn(a.notice.Get, func(msg string) {
 				if msg != "" {
@@ -172,26 +135,64 @@ func (a *App) View() {
 			u.Row().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 10, 10, 0)).Children(func() {
 				width := l.width - 10
 				if w != nil && !a.hidden {
-					a.side()
+					a.strip()
 					width -= rail
 				} else {
 					u.Box().Style(s.Width(10))
 					width -= 10
 				}
 				u.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Radius(15), s.Background(p.paper), s.Overflow(s.Clip)).Children(func() {
-					if a.panel != "" {
-						a.controls()
-						return
-					}
 					if d == nil {
 						a.empty()
 						return
 					}
 					d.Editor.View(markdown.Options{Width: width, Theme: a.theme, Preferences: a.Writing, Changed: func() { a.change(d) }, LoadPreview: a.preview(d), Attach: func() { a.attach(d) }, Link: a.follow})
+					u.DynamicOn(a.status.Get, func(v string) {
+						if v != "" {
+							u.Row().Style(s.Position(s.Absolute), s.Bottom(12), s.Left(14)).Children(func() { label(v, 11, p.muted) })
+						}
+					})
 				})
 			})
+			if a.panel != "" {
+				open := u.NewSignal(true)
+				u.Watch(open.Get, func(v, prev bool) {
+					if !v {
+						if a.busy {
+							open.Set(true)
+							return
+						}
+						a.show("")
+					}
+				})
+				u.DialogBase(open, func(back, panel u.Element) {
+					back.Style(s.Background(s.RGBA(0, 0, 0, .26)))
+					h := float32(226)
+					width := float32(448)
+					if a.panel == "settings" {
+						h = 666
+						width = 584
+					} else if a.panel == "git" {
+						h = 424
+						width = 508
+					}
+					panel.Style(s.Width(width), s.Height(min(h, l.height-56)), s.Background(p.paper), s.Radius(16), s.Overflow(s.Clip)).Children(a.controls)
+				})
+			}
 		})
 	})
+}
+func (a *App) icon(name string, glyph *u.SVG, click func()) {
+	b := u.ButtonBase().KeepFocus().Label(name).Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Hover(s.Background(a.p.accent.Alpha(.12))))
+	if name != "关闭" {
+		b.Tooltip(name)
+	}
+	if click != nil {
+		b.OnClick(click)
+	} else {
+		b.PopoverMenuButton(a.more, u.PopoverMenuButtonOptions{Placement: u.Placement{Align: s.End}})
+	}
+	b.Children(func() { u.Icon(glyph).Style(s.FontSize(18), s.TextColor(a.p.ink)) })
 }
 func (a *App) empty() {
 	u.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {

@@ -25,23 +25,36 @@ func monthHeight(m time.Time) float32 {
 }
 func (a *App) anchor(d time.Time) {
 	a.month = time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, d.Location())
-	var y float32
+	// 只在显式定位时设置目标。窗口尚未布局时等首帧，后续滚动不再校准。
+	y := float32(0)
 	for i := -5; i <= 0; i++ {
 		y += monthHeight(a.month.AddDate(0, i, 0))
 	}
-	a.scroller.ScrollTo(0, max(0, y-max(280, a.height-145)))
+	a.scroller.ScrollTo(0, max(0, y-a.height+138))
+	a.pendingAnchor = a.height == 0
 }
 func (a *App) side() {
 	w := a.space()
 	p := a.p
-	u.Column().Style(s.Width(rail), s.NoShrink(true), s.Height(s.Fill), s.Padding(0, 14, 10, 14)).Children(func() {
+	u.Column().Style(s.Width(rail), s.NoShrink(true), s.Height(s.Fill), s.Padding(0, 14, 10, 14)).ContextMenu(func(m *u.Menu) {
+		m.Item("刷新").OnClick(a.refresh)
+		if !w.Journal {
+			m.Item("新建文件夹").OnClick(func() { a.show("folder") })
+		}
+	}).Children(func() {
 		u.Row().Style(s.Height(44), s.Align(s.Center)).Children(func() {
-			a.button(filepath.Base(w.Root)+"  ⌄", func() { a.show("spaces") }, true)
+			glyph := iconFolder
+			if w.Journal {
+				glyph = iconCalendar
+			}
+			u.Icon(glyph).Style(s.FontSize(17), s.TextColor(p.ink))
+			u.Box().Style(s.Width(10))
+			label(filepath.Base(w.Root), 14, p.ink)
 			u.Spacer()
 			if w.Journal {
 				a.button("今天", a.today, false)
 			} else {
-				a.button("＋", func() { a.show("new") }, false)
+				a.icon("新建文档", iconPlus, func() { a.show("new") })
 			}
 		})
 		if w.Journal {
@@ -72,45 +85,82 @@ func (a *App) side() {
 			})
 		}
 		u.DynamicOn(a.nav.Get, func(int) {
-			u.ScrollView().Style(s.Grow(1), s.MinHeight(0)).TrackScroll(a.scroller).Children(func() {
+			u.ScrollView().Scrollbars(!w.Journal).Style(s.Grow(1), s.MinHeight(0)).TrackScroll(a.scroller).Children(func() {
 				if w.Journal {
+					var top float32
 					for i := -5; i <= 2; i++ {
-						a.calendar(a.month.AddDate(0, i, 0))
+						m := a.month.AddDate(0, i, 0)
+						a.calendar(m, top)
+						top += monthHeight(m)
 					}
 				} else {
 					for _, entry := range a.entries {
 						name := filepath.Base(entry.Path)
+						glyph := iconFile
 						if entry.Dir {
-							if w.Expanded[entry.Path] {
-								name = "⌄   " + name
-							} else {
-								name = "›   " + name
-							}
+							glyph = iconFolder
 						} else {
-							name = "   " + name[:len(name)-3]
+							name = name[:len(name)-3]
 						}
 						item := u.Row().Style(s.Height(33), s.Align(s.Center), s.Radius(7), s.PaddingLeft(8+float32(entry.Depth)*14), s.Hover(s.Background(p.accent.Alpha(.09))))
 						if entry.Path == w.Path {
 							item.Style(s.Background(p.accent.Alpha(.15)))
 						}
+						if entry.Dir {
+							item.ContextMenu(func(m *u.Menu) {
+								for _, op := range []struct{ name, id string }{{"新建文档", "new"}, {"新建文件夹", "folder"}} {
+									m.Item(op.name).OnClick(func() {
+										a.show(op.id)
+										if a.panel == op.id {
+											a.field.Set(entry.Path + "/")
+										}
+									})
+								}
+								m.Separator()
+								m.Item("刷新").OnClick(a.refresh)
+							})
+						} else {
+							item.ContextMenu(func(m *u.Menu) {
+								for _, op := range []struct{ name, id string }{{"移动或重命名", "rename"}, {"归档…", "archive"}} {
+									m.Item(op.name).OnClick(func() { a.openPanel(entry.Path, false, 1, op.id) })
+								}
+								m.Separator()
+								m.Item("刷新").OnClick(a.refresh)
+							})
+						}
 						item.OnClick(func() {
 							if entry.Dir {
+								if w.Expanded == nil {
+									w.Expanded = map[string]bool{}
+								}
 								w.Expanded[entry.Path] = !w.Expanded[entry.Path]
 								a.refresh()
 							} else {
 								a.open(entry.Path, false, 1)
 							}
-						}).Children(func() { label(name, 14, p.ink) })
+						}).Children(func() {
+							if entry.Dir {
+								chevron := iconChevronRight
+								if w.Expanded[entry.Path] {
+									chevron = iconChevronDown
+								}
+								u.Icon(chevron).Style(s.FontSize(13), s.TextColor(p.muted))
+							}
+							u.Icon(glyph).Style(s.FontSize(15), s.TextColor(p.muted))
+							u.Box().Style(s.Width(8))
+							label(name, 14, p.ink)
+						})
 					}
 				}
 			})
 		})
 	})
 }
-// 待调整：隐藏日历右侧常驻滚动条，保留滚动，滚动反馈不得遮挡周日列。
+
+// 隐藏日历右侧常驻滚动条，保留滚动，滚动反馈不得遮挡周日列。
 // 初次定位和回到今天时将本月完整放在视口下部，优先展示历史月份。手动滚动不回拉。
 // 月份标题经过固定星期栏时避免半截文字重叠，跨月补页不跳动。
-func (a *App) calendar(m time.Time) {
+func (a *App) calendar(m time.Time, top float32) {
 	p := a.p
 	today := time.Now()
 	days := a.months[m.Format("2006/01")]
@@ -118,7 +168,13 @@ func (a *App) calendar(m time.Time) {
 	last := m.AddDate(0, 1, -1).Day()
 	u.Column().Style(s.Height(monthHeight(m)), s.NoShrink(true)).Children(func() {
 		u.Row().Style(s.Height(42), s.Align(s.Center), s.PaddingLeft(7)).Children(func() {
-			u.Text(m.Format("2006 年 1 月")).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.ink))
+			scroll := a.scroller
+			u.Text(m.Format("2006 年 1 月")).Style(s.Opacity(func() float32 {
+				if scroll.Y() > top+11 {
+					return 0
+				}
+				return 1
+			}), s.FontSize(14), s.FontWeight(600), s.TextColor(p.ink))
 		})
 		for row := 0; row*7 < last+lead; row++ {
 			u.Row().Style(s.Height(30)).Children(func() {

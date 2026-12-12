@@ -2,7 +2,6 @@ package ui
 
 import (
 	"bytes"
-	"fmt"
 	git "github.com/Annouimo/Folio/git"
 	"github.com/Annouimo/Folio/markdown"
 	"github.com/Annouimo/Folio/workspace"
@@ -60,7 +59,8 @@ func (a *App) images(d *workspace.Session) func(string) image.Image {
 		return im
 	}
 }
-// 待调整：辅助操作不整页替换正文。更多弹出菜单按组放大纲、专注、查找替换，
+
+// 辅助操作不整页替换正文。更多弹出菜单按组放大纲、专注、查找替换，
 // 插图、另存副本、导出 PDF，日记专属的编辑模板，以及设置。按上下文隐藏无关项。
 // 保存与重载放系统文件菜单，保留 ⌘S 和重载确认。刷新放侧栏右键菜单，
 // 移动、重命名、归档放文件树右键菜单。Git 单独用轻量确认浮窗，保持原提交保护。
@@ -82,13 +82,17 @@ func (a *App) controls() {
 		input.Style(s.Width(s.Fill), s.Height(38), s.TextColor(p.ink), s.Background(p.bar))
 		input.Focus()
 	}
-	u.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		u.Column().Style(s.Padding(32, 44), s.Gap(8)).Children(func() {
-			u.Row().Style(s.Align(s.Center)).Children(func() {
-				label(map[string]string{"quit": "退出 Folio", "menu": "写作", "spaces": "工作区", "git": "提交并推送", "new": "新建文档", "settings": "偏好设置", "key": "全局快捷键", "reload": "重新载入", "rename": "移动或重命名", "folder": "新建文件夹", "remove": "移除工作区", "archive": "归档文档"}[a.panel], 23, p.ink)
-				u.Spacer()
-				action("返回  ×", func() { a.show("") })
-			})
+	u.Row().Style(s.Height(60), s.NoShrink(true), s.Padding(0, 24), s.Align(s.Center)).Children(func() {
+		label(map[string]string{"quit": "退出 Folio", "git": "提交并推送", "new": "新建文档", "settings": "偏好设置", "reload": "重新载入", "rename": "移动或重命名", "folder": "新建文件夹", "remove": "移除工作区", "archive": "归档文档"}[a.panel], 18, p.ink)
+		u.Spacer()
+		a.icon("关闭", iconX, func() { a.show("") })
+	})
+	view := u.ScrollView().Style(s.Grow(1), s.MinHeight(0))
+	if a.panel == "settings" {
+		view.TrackScroll(a.settingsScroll)
+	}
+	view.Children(func() {
+		u.Column().Style(s.Padding(0, 24, 22, 24), s.Gap(8)).Children(func() {
 			if a.busy {
 				label("正在处理…", 14, p.muted)
 				return
@@ -97,55 +101,10 @@ func (a *App) controls() {
 			case "quit":
 				label("当前文档尚未保存。返回可继续编辑。", 15, p.muted)
 				action("保存并继续退出", func() { a.show(""); a.save(d, mygo.App.Quit) })
-			case "spaces":
-				for i, x := range a.Spaces {
-					name := x.Root
-					if x.Journal {
-						name = "Journal   " + name
-					}
-					action(name, func() { a.activate(i) })
-				}
-				action("＋  添加普通工作区", func() { a.choose(false) })
-				action("＋  添加日记工作区", func() { a.choose(true) })
-				if w != nil {
-					action("移除当前工作区…", func() { a.show("remove") })
-				}
 			case "remove":
+				label(a.Spaces[a.removing].Root, 13, p.ink)
 				label("仅移除关联，保留磁盘文件", 15, p.muted)
 				action("确认移除", a.remove)
-			case "menu":
-				action("切换或管理工作区", func() { a.show("spaces") })
-				action("偏好设置", func() { a.show("settings") })
-				if w != nil {
-					action("刷新导航", func() { a.refresh(); a.show("") })
-					if !w.Journal {
-						action("新建文档   ⌘N", func() { a.show("new") })
-						action("新建文件夹", func() { a.show("folder") })
-					} else {
-						action("编辑日记模板", func() {
-							b, err := workspace.Read(w.Root, "template.md")
-							if err != nil {
-								a.warn(err)
-								return
-							}
-							a.open("template.md", !b.Exists, 1)
-						})
-					}
-				}
-				if d != nil {
-					action("保存   ⌘S", func() { a.show(""); a.save(d, nil) })
-					action("插入本地图片", func() { a.show(""); a.attach(d) })
-					action("另存 Markdown 副本", func() { a.export(false) })
-					action("查找与替换", func() { a.show(""); d.Editor.Find(true) })
-					action("文档大纲", func() { d.Editor.Outline(); a.show("") })
-					action("切换专注模式", func() { a.Writing.Focus = !a.Writing.Focus; a.show(""); a.remember() })
-					action("导出 PDF", func() { a.export(true) })
-					action("重新载入磁盘版本…", func() { a.show("reload") })
-					if !w.Journal {
-						action("移动或重命名", func() { a.show("rename"); a.field.Set(w.Path) })
-						action("归档到 .folio-archive…", func() { a.show("archive") })
-					}
-				}
 			case "reload":
 				label("重新载入会丢弃当前未保存的修改。", 15, p.accent)
 				action("放弃修改并载入", func() { a.open(w.Path, false, 3) })
@@ -176,66 +135,8 @@ func (a *App) controls() {
 				}
 				field("相对路径", submit)
 				action("确定", submit)
-			case "key":
-				apply := func() { a.Hotkey = a.field.Peek(); a.hotkey(); a.remember(); a.show("settings") }
-				field("CmdOrCtrl+J", apply)
-				action("应用", apply)
 			case "settings":
-				u.Row().Style(s.Gap(8)).Children(func() {
-					for i, n := range []string{"随系统", "麦纸", "胡桃"} {
-						if i == a.Appearance {
-							n = "✓  " + n
-						}
-						action(n, func() { a.Appearance = i; a.remember(); a.redraw() })
-					}
-				})
-				changeFont := func() { a.Writing.Font = a.field.Peek(); a.remember(); a.show("") }
-				field("系统字体名称 · 留空沿用 ArcMD", changeFont)
-				u.Row().Children(func() {
-					action("应用字体", changeFont)
-					for _, v := range []float32{0, 15, 17, 19, 22, 26} {
-						name := fmt.Sprint(v)
-						if v == 0 {
-							name = "默认字号"
-						}
-						if v == a.Writing.Size {
-							name = "✓ " + name
-						}
-						action(name, func() { a.Writing.Size = v; a.remember(); a.redraw() })
-					}
-				})
-				toggle := func(name string, b *bool, invert bool) {
-					if *b != invert {
-						name = "✓   " + name
-					} else {
-						name = "○   " + name
-					}
-					action(name, func() {
-						*b = !*b
-						if b == &a.DisableHotkey {
-							a.hotkey()
-						}
-						if b == &a.Manual && !a.Manual {
-							for _, x := range a.Spaces {
-								if x.Current != nil {
-									a.change(x.Current)
-								}
-							}
-						}
-						a.remember()
-						a.redraw()
-					})
-				}
-				o := &a.Writing
-				toggle("自动保存", &a.Manual, true)
-				toggle("输入时补中英文间距", &o.NoSpacing, true)
-				toggle("括号与引号配对", &o.NoPair, true)
-				toggle("打字机滚动", &o.NoTypewriter, true)
-				toggle("代码自动换行", &o.NoWrap, true)
-				toggle("粘贴时格式化代码", &o.NoFormat, true)
-				toggle("默认复制纯文本", &o.PlainCopy, false)
-				toggle("全局快捷键", &a.DisableHotkey, true)
-				action("修改快捷键    "+a.Hotkey, func() { a.show("key") })
+				a.settings()
 			case "git":
 				label(a.review.Branch+"   →   "+a.review.Target, 16, p.accent)
 				if a.pending != nil && a.pending.Root == w.Root {
@@ -501,4 +402,40 @@ func (a *App) follow(link string) {
 		}
 	}
 	a.notice.Set("只打开网页链接与工作区内的 Markdown 文件")
+}
+
+func (a *App) more(m *u.Menu) {
+	if d := a.doc(); d != nil {
+		m.Item("文档大纲").OnClick(d.Editor.Outline)
+		m.Item("专注模式").Checked(a.Writing.Focus).OnClick(func() { a.Writing.Focus = !a.Writing.Focus; a.remember(); a.show("") })
+		m.Item("查找与替换").OnClick(func() { d.Editor.Find(true) })
+		m.Separator()
+		m.Item("插入本地图片…").OnClick(func() { a.attach(d) })
+		m.Item("另存 Markdown 副本…").OnClick(func() { a.export(false) })
+		m.Item("导出 PDF…").OnClick(func() { a.export(true) })
+		m.Separator()
+	}
+	if w := a.space(); w != nil && w.Journal {
+		m.Item("编辑日记模板").OnClick(func() {
+			b, err := workspace.Read(w.Root, "template.md")
+			if err != nil {
+				a.warn(err)
+				return
+			}
+			a.open("template.md", !b.Exists, 1)
+		})
+		m.Separator()
+	}
+	m.Item("设置…").Trailing("⌘,").OnClick(a.SettingsPanel)
+}
+func (a *App) SettingsPanel() { a.show("settings") }
+func (a *App) SaveDocument() {
+	if d := a.doc(); d != nil {
+		a.save(d, nil)
+	}
+}
+func (a *App) ReloadDocument() {
+	if a.doc() != nil {
+		a.show("reload")
+	}
 }

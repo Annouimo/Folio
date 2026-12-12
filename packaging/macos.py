@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy("markdown/upstream.md", resources)
     shutil.copy("packaging/Folio.icns", resources)
     info = dict(CFBundleIdentifier="io.github.annouimo.Folio", CFBundleName="Folio",
-                CFBundleDisplayName="Folio", CFBundleVersion="1", CFBundleShortVersionString="0.1.0",
+                CFBundleDisplayName="Folio", CFBundleVersion="2", CFBundleShortVersionString="0.2.0",
                 CFBundleExecutable="Folio", CFBundleIconFile="Folio.icns", CFBundlePackageType="APPL",
                 NSHighResolutionCapable=True, LSMinimumSystemVersion="13.0",
                 NSPrincipalClass="NSApplication", CFBundleDevelopmentRegion="zh_CN")

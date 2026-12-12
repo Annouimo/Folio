@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,8 +44,12 @@ type App struct {
 	month               time.Time
 	scroller            *u.ScrollState
 	generation, opening int
-	swipe               float32
-	lastSwipe           time.Time
+	pager               pager
+	offset              *u.Signal[float32]
+	settingsScroll      *u.ScrollState
+	pendingAnchor       bool
+	previews            map[*workspace.Space][]workspace.Entry
+	removing            int
 	review              git.Review
 	suggested           string
 	busy                bool
@@ -54,7 +59,7 @@ type App struct {
 }
 
 func New(file string) *App {
-	a := &App{height: 800, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*time.Timer{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
+	a := &App{offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*time.Timer{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
 	if file != "" {
 		b, err := os.ReadFile(file)
 		if err == nil {
@@ -177,7 +182,29 @@ func (a *App) activate(i int) {
 		w.Expanded = map[string]bool{}
 	}
 	a.scroller = u.NewScrollState()
-	a.entries = nil
+	a.entries = a.previews[w]
+	// 只预读左右相邻的目录，不打开非活动正文。
+	for _, j := range []int{i - 1, i + 1} {
+		if j < 0 || j >= len(a.Spaces) {
+			continue
+		}
+		next := a.Spaces[j]
+		if _, ok := a.previews[next]; ok || next.Journal {
+			continue
+		}
+		ex := maps.Clone(next.Expanded)
+		go func() {
+			tree, err := workspace.Tree(next.Root, ex)
+			if err != nil {
+				return
+			}
+			a.post(func() {
+				if _, ok := a.previews[next]; !ok && a.space() != next && slices.Contains(a.Spaces, next) {
+					a.previews[next] = tree
+				}
+			})
+		}()
+	}
 	a.months = map[string]map[int]bool{}
 	d, ok := journal.Parse(w.Path)
 	if !ok {
@@ -201,6 +228,7 @@ func (a *App) today() {
 	if !a.available() {
 		return
 	}
+	a.stopPaging()
 	for i, w := range a.Spaces {
 		if w.Journal {
 			if i != a.Active {
@@ -255,23 +283,27 @@ func (a *App) choose(j bool) {
 	}()
 }
 func (a *App) remove() {
-	w := a.space()
-	if w == nil || !a.available() {
+	i := a.removing
+	if i < 0 || i >= len(a.Spaces) || !a.available() {
 		return
 	}
+	w := a.Spaces[i]
 	if d := w.Current; d != nil && (d.Dirty() || d.Writing) {
 		a.notice.Set("请先保存正文")
+		a.show("")
 		return
 	}
-	a.Spaces = append(a.Spaces[:a.Active], a.Spaces[a.Active+1:]...)
-	a.Active = 0
-	a.panel = ""
-	a.opening++
-	if len(a.Spaces) > 0 {
-		a.activate(0)
+	delete(a.previews, w)
+	a.Spaces = append(a.Spaces[:i], a.Spaces[i+1:]...)
+	if i == a.Active && len(a.Spaces) > 0 {
+		a.activate(min(i, len(a.Spaces)-1))
+		return
 	}
+	if i < a.Active {
+		a.Active--
+	}
+	a.show("")
 	a.remember()
-	a.redraw()
 }
 func (a *App) refresh() {
 	w := a.space()
@@ -303,12 +335,14 @@ func (a *App) refresh() {
 			}
 			a.warn(err)
 			a.entries = tree
+			a.previews[w] = tree
 			a.months = months
 			a.nav.Set(a.nav.Peek() + 1)
 		})
 	}()
 }
-func (a *App) open(p string, create bool, history int) {
+func (a *App) open(p string, create bool, history int) { a.openPanel(p, create, history, "") }
+func (a *App) openPanel(p string, create bool, history int, panel string) {
 	w := a.space()
 	if w == nil || !a.available() {
 		return
@@ -318,14 +352,16 @@ func (a *App) open(p string, create bool, history int) {
 		return
 	}
 	a.opening++
+
 	id := a.opening
 	var expected uint64
 	if d := w.Current; d != nil {
 		expected = d.Editor.Revision()
 		if d.Path == p && !create && history != 3 {
-			a.panel = ""
-			d.Editor.Focus()
-			a.redraw()
+			a.show(panel)
+			if panel == "rename" {
+				a.field.Set(p)
+			}
 			return
 		}
 		if d.Writing {
@@ -339,7 +375,7 @@ func (a *App) open(p string, create bool, history int) {
 			}
 			a.save(d, func() {
 				if a.opening == id && !d.Dirty() {
-					a.open(p, create, history)
+					a.openPanel(p, create, history, panel)
 				}
 			})
 			return
@@ -384,6 +420,10 @@ func (a *App) open(p string, create bool, history int) {
 			w.Path = p
 			d.Editor.Focus()
 			a.panel = ""
+			if panel != "" {
+				a.show(panel)
+				a.field.Set(p)
+			}
 			if date, ok := journal.Parse(p); ok && w.Journal && history != 1 {
 				a.anchor(date)
 				a.refresh()

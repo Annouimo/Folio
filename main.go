@@ -39,8 +39,14 @@ func main() {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{{Label: "Folio", Submenu: []*mygo.MenuItem{{Role: mygo.RoleQuit}}}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu}}))
-		a.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Folio", Width: 1180, Height: 800, MinWidth: 760, MinHeight: 480, StateKey: "folio", TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 18, Y: 20}, Content: view.View(a.View)})
+		item := func(name, key string, fn func()) *mygo.MenuItem {
+			return &mygo.MenuItem{Label: name, Accelerator: key, Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.Window.Update(fn) }}
+		}
+		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+			{Label: "Folio", Submenu: []*mygo.MenuItem{item("设置…", "CmdOrCtrl+Comma", a.SettingsPanel), {Role: mygo.RoleQuit}}},
+			{Label: "文件", Submenu: []*mygo.MenuItem{item("保存", "CmdOrCtrl+S", a.SaveDocument), item("重新载入…", "", a.ReloadDocument)}},
+			{Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu}}))
+		a.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Folio", Width: 1180, Height: 800, MinWidth: 760, MinHeight: 480, StateKey: "folio", TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 18, Y: 16}, Content: view.View(a.View)})
 		a.Window.OnClose(func(e *mygo.CloseEvent) {
 			if !a.Closing() {
 				e.PreventDefault()

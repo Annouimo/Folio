@@ -41,11 +41,14 @@ files."repository_test.go" = { name = "临时远端、暂存保护与推送重�
 
 ["ui"]
 name = "写作界面"
-files."window.go" = { name = "顶栏、侧栏滑动切换与今日快捷键" }
+files."window.go" = { name = "顶栏、确认浮窗与今日快捷键" }
+files."icons.go" = { name = "Lucide 外围图标" }
+files."spaceswitch.go" = { name = "侧栏判向、速度采样、阻尼与分页动画" }
+files."settings.go" = { name = "外观、写作、代码、快捷键与工作区设置" }
 files."sidebar.go" = { name = "连续月历与普通文件树" }
 files."appearance.go" = { name = "麦纸与胡桃的统一外观" }
 files."app.go" = { name = "偏好持久化、异步导航、保存与退出" }
-files."controls.go" = { name = "工作区管理、写作设置、图片、导出与提交面板" }
+files."controls.go" = { name = "更多菜单、文件、图片、导出与提交面板" }
 files."window_test.go" = { name = "离屏截图、会话集成测试与帧计时" }
 
 ["markdown/internal"]

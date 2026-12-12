@@ -38,12 +38,26 @@ func demo(j bool) *App {
 	return a
 }
 func TestWindow(t *testing.T) {
-	for _, mode := range []string{"journal", "writing", "welcome", "settings", "commit"} {
+	for _, mode := range []string{"journal", "writing", "welcome", "settings", "commit", "dark", "more", "preferences", "swipe", "template", "git-dark"} {
 		a := demo(mode != "writing")
+		if mode == "template" {
+			a.Appearance = 2
+			src := "## 日志\n\n- "
+			a.doc().Editor = markdown.NewAt(src, len(src))
+			a.doc().Editor.Focus()
+		}
+		if mode == "swipe" {
+			other := demo(false)
+			a.Spaces = append(a.Spaces, other.space())
+			a.previews[other.space()] = other.entries
+		}
+		if mode == "git-dark" {
+			a.Appearance = 2
+		}
 		if mode == "welcome" {
 			a = New("")
 		}
-		if mode == "commit" {
+		if mode == "commit" || mode == "git-dark" {
 			a.show("git")
 			a.review = git.Review{Branch: "dev", Target: "origin/dev", Changes: []git.Change{
 				{Path: "2026/12/2026-12-10.md", Kind: "?"},
@@ -55,12 +69,33 @@ func TestWindow(t *testing.T) {
 			a.suggested = a.review.Suggest()
 			a.field.Set(a.suggested)
 		}
-		if mode == "settings" {
+		if mode == "dark" || mode == "preferences" {
+			a.Appearance = 2
+		}
+		if mode == "preferences" {
+			a.Spaces = append(a.Spaces, demo(false).space())
+		}
+		if mode == "settings" || mode == "preferences" {
 			a.show("settings")
 		}
 		tt := u.NewTester(a.View, 1180, 800)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
+		if mode == "more" {
+			if err := tt.Click("更多"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(300 * time.Millisecond)
+		}
+		if mode == "preferences" {
+			a.settingsScroll.ScrollTo(0, 2000)
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+		}
+		if mode == "swipe" {
+			tt.Scroll(u.Point{X: 100, Y: 300}, 132, 0)
+			tt.Frame()
+		}
 		if dir := os.Getenv("FOLIO_SHOTS"); dir != "" {
 			f, err := os.Create(filepath.Join(dir, mode+".png"))
 			if err != nil {
@@ -70,6 +105,15 @@ func TestWindow(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.Close()
+		}
+		if mode == "more" {
+			tt.Key(0, u.KeyEscape)
+			tt.Frame()
+			before := a.doc().Editor.Text()
+			tt.Type("新")
+			if a.doc().Editor.Text() == before {
+				t.Fatal("menu focus")
+			}
 		}
 		if mode == "commit" {
 			a.field.Set("journal: 自定义说明")
@@ -128,7 +172,9 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	tt.Frame()
 	d := a.doc()
 	month := a.month
+
 	tt.Scroll(u.Point{X: 100, Y: 320}, 0, -1800)
+
 	tt.Advance(time.Second)
 	if !a.month.Before(month) || d != a.doc() {
 		t.Fatal("calendar did not advance independently", month, a.month)
@@ -200,4 +246,94 @@ func TestFrameSamples(t *testing.T) {
 	}
 	sample("resident remount", 100, func(i int) { a.Active = (i + 1) % 2; a.doc().Editor.Focus(); a.redraw(); tt.Frame() })
 	sample("text event through CPU raster", 50, func(i int) { tt.Type("字"); tt.Image() })
+}
+
+func TestPagerAndSettings(t *testing.T) {
+	a := demo(true)
+	other := demo(false)
+	a.Spaces = append(a.Spaces, other.space())
+	a.previews[other.space()] = other.entries
+	a.dispatch = func(f func()) {}
+	tt := u.NewTester(a.View, 1180, 800)
+	tt.Frame()
+	tt.Advance(time.Second)
+	d := a.doc()
+	tt.Type("试")
+	pos := d.Editor.Position()
+	pt := u.Point{X: 80, Y: 280}
+	tt.Scroll(u.Point{X: 600, Y: 240}, 200, 0)
+	if a.pager.moving() {
+		t.Fatal("editor scroll")
+	}
+	tt.Scroll(pt, 70, 0)
+	if a.offset.Peek() >= 0 || a.doc() != d {
+		t.Fatal("no tracking", a.pager, a.offset.Peek())
+	}
+	tt.Advance(time.Second)
+	tt.Advance(time.Second)
+	if a.doc() != d || a.offset.Peek() != 0 {
+		t.Fatal("cancel")
+	}
+	tt.Scroll(pt, 170, 0)
+	tt.Advance(time.Second)
+	tt.Advance(time.Second)
+	if a.Active != 1 {
+		t.Fatal("slow drag", a.pager)
+	}
+	tt.SetReduceMotion(true)
+	tt.Scroll(pt, -24, 0)
+	tt.Advance(15 * time.Millisecond)
+	tt.Scroll(pt, -25, 0)
+	tt.Advance(time.Second)
+	if a.doc() != d || d.Editor.Position() != pos || a.offset.Peek() != 0 {
+		t.Fatal("flick", a.Active, d.Editor.Position(), pos)
+	}
+	tt.Key(u.Cmd, u.KeyComma)
+	if a.panel != "settings" {
+		t.Fatal("shortcut")
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Key(0, u.KeyEscape)
+
+	tt.Advance(time.Second)
+	if a.panel != "" || pos != d.Editor.Position() {
+		t.Fatal("restore", a.panel, d.Editor.Position(), pos)
+	}
+	before := d.Editor.Text()
+	tt.Type("写")
+	if before == d.Editor.Text() {
+		t.Fatal("focus")
+	}
+}
+
+func TestPagerBoundaries(t *testing.T) {
+	a := demo(true)
+	now := time.Now()
+	scroll := func(x float32, momentum bool) bool {
+		now = now.Add(15 * time.Millisecond)
+		return a.pagerScroll(u.ScrollEvent{DX: x, Precise: true, Momentum: momentum}, now)
+	}
+	if scroll(120, false) {
+		t.Fatal("single workspace")
+	}
+	a.Spaces = append(a.Spaces, demo(false).space())
+	now = now.Add(time.Second)
+	scroll(-120, false)
+	if a.pager.swipe >= 0 || a.pager.swipe < -0.25 {
+		t.Fatal("edge", a.pager.swipe)
+	}
+	scroll(0, true)
+	scroll(160, false)
+	now = now.Add(90 * time.Millisecond)
+	scroll(-60, false)
+	scroll(-60, false)
+	scroll(0, true)
+	if a.Active != 0 {
+		t.Fatal("reversal")
+	}
+	scroll(500, true)
+	if a.Active != 0 {
+		t.Fatal("momentum")
+	}
 }
