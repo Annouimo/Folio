@@ -1,0 +1,19 @@
+["."]
+name = "Folio"
+method = "Go + MyGo，macOS 优先"
+columns = ["diary", "editor", "ui"]
+files."main.go" = { name = "应用定位与写作流程" }
+
+["diary"]
+name = "日记目录"
+method = "本地 Markdown 文件，按月、旬、日定位"
+files."calendar.go" = { name = "日期与已有文件的对应关系" }
+
+["editor"]
+name = "正文编辑"
+files."markdown.go" = { name = "Markdown 与内嵌 LaTeX" }
+files."save.go" = { name = "手动保存与中英文间距", method = "autocorrect" }
+
+["ui"]
+name = "写作界面"
+files."window.go" = { name = "日历、文件树与今日快捷键" }
