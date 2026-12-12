@@ -36,3 +36,4 @@ files."commit.go" = { name = "提交并推送" }
 name = "写作界面"
 files."window.go" = { name = "滑动切换与今日快捷键" }
 files."sidebar.go" = { name = "连续月历与普通文件树" }
+files."appearance.go" = { name = "麦纸与胡桃的统一外观" }
