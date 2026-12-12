@@ -2,11 +2,13 @@ package markdown
 
 import (
 	"errors"
+	"github.com/Annouimo/Folio/markdown/internal/document"
 	"github.com/Annouimo/Folio/markdown/internal/editor"
 	"github.com/Annouimo/Folio/markdown/internal/pdf"
 	"github.com/egoist/mygo/ui"
 	"image"
 	"io"
+	"strings"
 )
 
 type Editor struct {
@@ -74,7 +76,8 @@ func (o Options) native() editor.Options {
 	}
 	return x
 }
-// 待调整：Folio 隐藏页首的添加图标、添加封面、添加元数据入口及其悬停占位。
+
+// Folio 隐藏页首的添加图标、添加封面、添加元数据入口及其悬停占位。
 // 保留既有文档数据、段落手柄和块级菜单，避免影响正文排版和键盘编辑。
 func (e *Editor) View(o Options) {
 	x := o.native()
@@ -135,4 +138,32 @@ func (e *Editor) ExportPDF(out io.Writer, title string, o Options) error {
 		}
 	}
 	return w.Close()
+}
+
+// NewAt 在 UTF-8 字节边界放置光标。先解析带占位符的结构，再从行内文本移除它，
+// 避免空列表被折叠。引擎从干净的文档启动，撤销历史不含占位符。
+func NewAt(src string, at int) *Editor {
+	if at < 0 || at > len(src) {
+		return New(src)
+	}
+	marker := "FolioCursorMarker"
+	for strings.Contains(src, marker) {
+		marker += "X"
+	}
+	doc := editor.ImportMarkdown(src[:at] + marker + src[at:])
+	for _, l := range doc.Leaves() {
+		pos := l.Start
+		for i, r := range l.Block.Runs {
+			if left, right, ok := strings.Cut(r.Text, marker); ok {
+				l.Block.Runs[i].Text = left + right
+				doc.ImportSource = ""
+				e := &Editor{core: editor.FromOwnedDocument(doc)}
+				pos += document.Len(left)
+				e.core.SetSelection(pos, pos)
+				return e
+			}
+			pos += document.Len(r.Text)
+		}
+	}
+	return New(src)
 }

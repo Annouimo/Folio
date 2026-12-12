@@ -69,3 +69,13 @@ func DismissNativeIME() {
 	ctx.Send(selDeactivate)
 	ctx.Send(selActivate)
 }
+
+func init() {
+	clipboardGeneration = func() uintptr {
+		c := objc.GetClass("NSPasteboard")
+		if c == 0 {
+			return 0
+		}
+		return uintptr(objc.ID(c).Send(objc.RegisterName("generalPasteboard")).Send(objc.RegisterName("changeCount")))
+	}
+}

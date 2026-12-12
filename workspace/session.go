@@ -11,9 +11,8 @@ import (
 	"errors"
 	"github.com/Annouimo/Folio/journal"
 	"github.com/Annouimo/Folio/markdown"
-	"strings"
+
 	"time"
-	"unicode/utf16"
 )
 
 type Session struct {
@@ -26,9 +25,7 @@ type Session struct {
 	First, Last time.Time
 }
 
-// 待修复：用「## 日志\n\n- {{cursor}}\n」回归首次打开。标题下须保留空列表项，
-// 光标落在该项正文起点。核对去标记前后的解析结构和 UTF-16 位置，避免退到标题末尾。
-// 仅浏览不落盘。首字输入后保存、重开仍是列表，正文不残留任何定位标记。
+// 模板只创建内存现场，首次编辑后才参与保存。
 func Open(root, path string, isJournal bool, create bool) (*Session, error) {
 	base, err := Read(root, path)
 	if err != nil {
@@ -49,18 +46,7 @@ func Open(root, path string, isJournal bool, create bool) (*Session, error) {
 	} else if create {
 		return nil, errors.New("同名文件已存在")
 	}
-	ed := markdown.New(text)
-	if at >= 0 {
-		marker := "FolioCursorMarker"
-		for strings.Contains(text, marker) {
-			marker += "X"
-		}
-		probe := markdown.New(text[:at] + marker + text[at:]).Text()
-		if n := strings.Index(probe, marker); n >= 0 {
-			pos := len(utf16.Encode([]rune(probe[:n])))
-			ed.Restore(markdown.Position{Anchor: pos, Caret: pos})
-		}
-	}
+	ed := markdown.NewAt(text, at)
 	return &Session{Root: root, Path: path, Editor: ed, Disk: base, Saved: ed.Revision()}, nil
 }
 func (s *Session) Dirty() bool { return s.Saved != s.Editor.Revision() }

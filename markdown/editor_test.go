@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"bytes"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"strconv"
 	"strings"
@@ -96,5 +97,28 @@ func TestOutlineAndImage(t *testing.T) {
 	source, err := e.Snapshot()()
 	if err != nil || !strings.Contains(source, "assets/a.png") {
 		t.Fatal(source, err)
+	}
+}
+
+func TestClipboardFormats(t *testing.T) {
+	for _, src := range []string{"普通段落", "- **第一项**\n- 第二项"} {
+		for _, plain := range []bool{false, true} {
+			for _, key := range []ui.Key{ui.KeyC, ui.KeyX} {
+				e := New(src)
+				e.Focus()
+				tt := ui.NewTester(func() { o := Options{Theme: ui.Current().Theme(), Width: 800}; o.PlainCopy = plain; e.View(o) }, 800, 600)
+				tt.Frame()
+				tt.Key(ui.Cmd, ui.KeyA)
+				check := func() {
+					if f := tt.ClipboardData().Formats(); len(f) != 1 || f[0] != transfer.Text || tt.Clipboard() == "" {
+						t.Fatal(src, plain, key, f)
+					}
+				}
+				tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
+				check()
+				tt.Key(ui.Cmd, key)
+				check()
+			}
+		}
 	}
 }

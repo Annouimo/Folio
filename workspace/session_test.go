@@ -119,3 +119,27 @@ func BenchmarkSave(b *testing.B) {
 		}
 	}
 }
+
+func TestEmptyBullet(t *testing.T) {
+	for _, title := range []string{"日志", "🌱日志"} {
+		root := t.TempDir()
+		os.WriteFile(filepath.Join(root, "template.md"), []byte("## "+title+"\n\n- {{cursor}}\n"), 0600)
+		d, err := Open(root, date, true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Dirty() || d.Disk.Exists {
+			t.Fatal("unexpected write")
+		}
+		d.Editor.Insert("今天")
+		q := make(chan func(), 1)
+		if !d.Begin(func(f func()) { q <- f }, func() {}) {
+			t.Fatal("save")
+		}
+		(<-q)()
+		r, err := Open(root, date, true, false)
+		if err != nil || !strings.Contains(r.Disk.Text, "- 今天") || strings.Contains(r.Disk.Text, "Marker") || r.Editor.Text() != d.Editor.Text() {
+			t.Fatal(err, d.Failure, d.Editor.Text(), d.Disk.Text)
+		}
+	}
+}

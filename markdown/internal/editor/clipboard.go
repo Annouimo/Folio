@@ -199,6 +199,11 @@ func collectPlainTextBlocks(blocks []*document.Block, out *[]plainTextItem) {
 
 func (e *Editor) writePlainClipboard(text string, write func(string)) {
 
+	if e.folioClipboard() {
+		localFragment.generation = 0
+		localFragment.text = ""
+		localFragment.data = ""
+	}
 	if e.services != nil {
 		e.services.Clipboard().SetData(transfer.New(transfer.NewItem(
 			transfer.Bytes(transfer.Text, []byte(text)),
@@ -248,15 +253,23 @@ func exportCellRangePlainText(table *document.Block, cr document.CellRange) stri
 
 func trimNewline(s string) string { return strings.TrimSuffix(s, "\n") }
 
-// 待修复：macOS 复制普通段落到 ChatGPT 时出现 ArcMD v13 JSON 附件。
-// 检查系统实际声明的格式与接收端选择，普通复制对外可直接粘贴文字，内部保留格式。
-// 纯文本模式及纯文本复制命令只写文本。验证 ChatGPT、浏览器、Zed、系统文本编辑器
-// 和 Folio 内互贴，覆盖普通段落、列表与剪切。仅调整格式顺序不能代替跨应用验证。
-// writeClipboard offers a fragment, encoded as data, with its text,
-// Markdown and HTML. When CopyPlainText is enabled, Markdown and HTML are
-// omitted so external apps (including rich editors) paste plain text while
-// ArcMD itself still restores formatting via fragmentFormat.
+// Folio 只向系统发布文本。macOS 接收方可能将任意私有 UTI 作为附件。
+// 仅当系统剪贴板代次和文本均匹配，才在应用内恢复最近的富文本片段。
+var clipboardGeneration = func() uintptr { return 0 }
+var localFragment struct {
+	generation uintptr
+	text, data string
+}
+
+func (e *Editor) folioClipboard() bool { return e.mount != nil && e.mount.options.Folio }
 func (e *Editor) writeClipboard(fragment *document.Document, data, text string) {
+	if e.folioClipboard() {
+		e.writePlainClipboard(text, nil)
+		if gen := clipboardGeneration(); !e.copyPlainText && gen != 0 && len(data) < 16<<20 {
+			localFragment.generation, localFragment.text, localFragment.data = gen, text, data
+		}
+		return
+	}
 	if e.copyPlainText {
 		e.services.Clipboard().SetData(transfer.New(transfer.NewItem(
 			transfer.Bytes(fragmentFormat, []byte(data)),
@@ -313,6 +326,11 @@ func (e *Editor) pasteSelection(read func() string) {
 		return len(offered) == 0 || slices.Contains(offered, f)
 	}
 	readFormat := func(f transfer.Format) ([]byte, bool) {
+		if f == fragmentFormat && e.folioClipboard() && localFragment.generation != 0 && clipboardGeneration() == localFragment.generation {
+			if b, err := e.services.Clipboard().Data(transfer.Text).Read(transfer.Text); err == nil && string(b) == localFragment.text {
+				return []byte(localFragment.data), true
+			}
+		}
 		if !hasFormat(f) {
 			return nil, false
 		}

@@ -174,6 +174,9 @@ func (e *Editor) paintHeader(p *ui.Painter, bounds ui.Rect) {
 // headerShown reports whether the pointer is at the top of the page, where
 // the header offers its buttons.
 func (e *Editor) headerShown() bool {
+	if e.mount != nil && e.mount.options.Folio {
+		return false
+	}
 	return e.header.iconOpen || e.header.coverOpen || e.header.moving ||
 		e.pointerInside && e.pointer.Y < e.header.titleTop+56 && e.pointer.Y >= e.Scroll.Y()-1
 }
