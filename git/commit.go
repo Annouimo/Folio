@@ -11,3 +11,120 @@ package git
 //
 // 提交前核对已选文件落盘和变更范围。推送失败保留本地提交，允许重试推送，
 // 不重复提交。无每日提醒或提交次数限制。
+
+import (
+	"errors"
+	"github.com/Annouimo/Folio/journal"
+	"sort"
+	"strings"
+	"time"
+)
+
+func (r *Review) Defaults(today time.Time) {
+	for i, c := range r.Changes {
+		d, ok := journal.Parse(c.Path)
+		r.Changes[i].Selected = ok && (c.Kind == "?" || c.Kind == "M") && d.Format(time.DateOnly) < today.Format(time.DateOnly)
+	}
+}
+func (r Review) Suggest() string {
+	var dates []time.Time
+	kind := ""
+	count := 0
+	template := false
+	for _, c := range r.Changes {
+		if !c.Selected {
+			continue
+		}
+		count++
+		template = c.Path == "template.md"
+		if d, ok := journal.Parse(c.Path); ok {
+			dates = append(dates, d)
+		}
+		if kind == "" {
+			kind = c.Kind
+		} else if kind != c.Kind {
+			return "journal: "
+		}
+	}
+	if count == 1 && template {
+		return "journal: update template"
+	}
+	if len(dates) != count || count == 0 || kind != "?" && kind != "M" {
+		return "journal: "
+	}
+	sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
+	var parts []string
+	for i := 0; i < count; {
+		j := i
+		for j+1 < count && dates[j].AddDate(0, 0, 1).Equal(dates[j+1]) {
+			j++
+		}
+		part := dates[i].Format(time.DateOnly)
+		if j > i {
+			part += "~" + dates[j].Format(time.DateOnly)
+		}
+		parts = append(parts, part)
+		i = j + 1
+	}
+	prefix := "journal: "
+	if kind == "M" {
+		prefix += "update "
+	}
+	return prefix + strings.Join(parts, ", ")
+}
+func (r Review) verify() (Review, error) {
+	now, err := Inspect(r.Root)
+	if err != nil {
+		return now, err
+	}
+	if now.Branch != r.Branch || now.Head != r.Head || now.Remote != r.Remote || now.Ref != r.Ref {
+		return now, errors.New("分支或提交已变更，请重新检查")
+	}
+	return now, nil
+}
+func (r Review) Commit(msg string) (Review, error) {
+	now, err := r.verify()
+	if err != nil {
+		return r, err
+	}
+	if strings.TrimSpace(msg) == "" || strings.TrimSpace(msg) == "journal:" {
+		return r, errors.New("请填写提交说明")
+	}
+	known := map[string]Change{}
+	for _, c := range now.Changes {
+		known[c.Path] = c
+	}
+	var paths, added []string
+	for _, c := range r.Changes {
+		if c.Selected {
+			c.Selected = false
+			if known[c.Path] != c {
+				return r, errors.New("所选文件已变化，请重新检查")
+			}
+			paths = append(paths, c.Path)
+			if c.Kind == "?" {
+				added = append(added, c.Path)
+			}
+		}
+	}
+	if len(paths) == 0 {
+		return r, errors.New("请勾选文件")
+	}
+	if len(added) > 0 {
+		if _, err = run(r.Root, append([]string{"add", "-N", "--"}, added...)...); err != nil {
+			return r, err
+		}
+	}
+	if _, err = run(r.Root, append([]string{"commit", "--only", "-m", msg, "--"}, paths...)...); err != nil {
+		return r, err
+	}
+	r.Head, err = run(r.Root, "rev-parse", "HEAD")
+	return r, err
+}
+func (r Review) Push() error {
+	if _, err := r.verify(); err != nil {
+		return err
+	}
+	_, err := run(r.Root, "push", "--", r.Remote, r.Head+":"+r.Ref)
+	return err
+}

@@ -6,6 +6,7 @@ files."main.go" = { name = "应用协调" }
 files."design.md" = { name = "架构决策与功能取舍" }
 files."AGENTS.md" = { name = "开发协作约定" }
 files."go.mod" = { name = "应用模块" }
+files."go.sum" = { name = "应用依赖校验" }
 
 ["markdown"]
 name = "独立 Markdown 编辑器"
@@ -23,17 +24,20 @@ name = "写作工作区"
 files."workspace.go" = { name = "文件夹与日记工作区" }
 files."session.go" = { name = "独立编辑现场" }
 files."save.go" = { name = "本地自动保存与冲突处理" }
+files."session_test.go" = { name = "日记往返、冲突、排他创建与保存基准" }
 
 ["journal"]
 name = "日记"
 files."calendar.go" = { name = "按年月定位每日文件与读取月历" }
 files."template.go" = { name = "新日记模板与光标定位" }
+files."calendar_test.go" = { name = "本地日期与占位符回归" }
 
 ["git"]
 name = "版本管理"
 method = "主动调用系统 Git"
 files."repository.go" = { name = "仓库与分支边界" }
 files."commit.go" = { name = "提交并推送" }
+files."repository_test.go" = { name = "临时远端、暂存保护与推送重试" }
 
 ["ui"]
 name = "写作界面"

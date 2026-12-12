@@ -1,0 +1,121 @@
+package workspace
+
+import (
+	"errors"
+	"github.com/Annouimo/Folio/journal"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+const date = "2026/12/2026-12-12.md"
+
+func TestJournal(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "template.md"), []byte("# {{date}}\n\n写{{cursor}}吧"), 0600)
+	d, err := Open(root, date, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(root, "2026")); !os.IsNotExist(err) || d.Dirty() {
+		t.Fatal("browse wrote file")
+	}
+	d.Editor.Insert("作")
+	if !strings.Contains(d.Editor.Text(), "写作吧") {
+		t.Fatal(d.Editor.Text(), d.Editor.Position())
+	}
+	q := make(chan func(), 1)
+	start := func() bool { return d.Begin(func(fn func()) { q <- fn }, func() {}) }
+	if !start() || start() {
+		t.Fatal("overlapping save")
+	}
+	d.Editor.Insert("中")
+	(<-q)()
+	if !d.Dirty() || strings.Contains(d.Disk.Text, "中") || d.Failure != nil {
+		t.Fatal(d.Disk, d.Failure)
+	}
+	if !start() {
+		t.Fatal("save")
+	}
+	(<-q)()
+	if d.Dirty() || !strings.Contains(d.Disk.Text, "中") {
+		t.Fatal(d.Disk)
+	}
+	m, ok := journal.Parse(date)
+	days, err := journal.Month(root, m)
+	if !ok || err != nil || !days[12] {
+		t.Fatal(days, err)
+	}
+	os.WriteFile(filepath.Join(root, date), nil, 0600)
+	if _, err = Save(root, date, d.Disk, "bad"); !errors.Is(err, Conflict) {
+		t.Fatal(err)
+	}
+	d, err = Open(root, date, true, false)
+	if err != nil || d.Editor.Text() != "" {
+		t.Fatal(err)
+	}
+}
+func TestExclusion(t *testing.T) {
+	root := t.TempDir()
+	var wg sync.WaitGroup
+	results := make(chan error, 8)
+	for range 8 {
+		wg.Go(func() { _, err := Save(root, date, Baseline{}, "first"); results <- err })
+	}
+	wg.Wait()
+	close(results)
+	n := 0
+	for err := range results {
+		if err == nil {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatal(n)
+	}
+	os.Symlink(t.TempDir(), filepath.Join(root, "escape"))
+	os.Mkdir(filepath.Join(root, ".git"), 0700)
+	os.Symlink(".git", filepath.Join(root, "alias"))
+	for _, p := range []string{"alias/test.md", "escape/test.md", "../bad.md", ".git/config.md", "a.txt"} {
+		if _, err := Save(root, p, Baseline{}, "bad"); err == nil {
+			t.Fatal(p)
+		}
+	}
+}
+func TestMove(t *testing.T) {
+	root := t.TempDir()
+	b, err := Save(root, "a.md", Baseline{}, "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Move(root, "a.md", "目录/b.md", b); err != nil {
+		t.Fatal(err)
+	}
+	Save(root, "a.md", Baseline{}, "abc")
+	if err = Move(root, "a.md", "目录/b.md", b); err == nil {
+		t.Fatal("overwrite")
+	}
+}
+func BenchmarkOpen(b *testing.B) {
+	root := b.TempDir()
+	Save(root, date, Baseline{}, strings.Repeat("今天散步回家。\n\n", 24))
+	for b.Loop() {
+		if _, err := Open(root, date, true, false); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+func BenchmarkSave(b *testing.B) {
+	root := b.TempDir()
+	base := Baseline{}
+	text := strings.Repeat("写日记。", 500)
+	for b.Loop() {
+		var err error
+		base, err = Save(root, date, base, text)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
