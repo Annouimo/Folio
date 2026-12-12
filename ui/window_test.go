@@ -325,11 +325,16 @@ func TestPagerBoundaries(t *testing.T) {
 	}
 	scroll(0, true)
 	scroll(160, false)
-	now = now.Add(90 * time.Millisecond)
+	// 保持每次事件间隔小于松手阈值，同时让初始位移移出末段采样窗口。
+	now = now.Add(35 * time.Millisecond)
 	scroll(-60, false)
+	now = now.Add(35 * time.Millisecond)
 	scroll(-60, false)
+	if a.Active != 0 || a.pager.axis != axisHorizontal || a.opening != 0 {
+		t.Fatal("changed before release")
+	}
 	scroll(0, true)
-	if a.Active != 0 {
+	if a.Active != 0 || a.opening != 0 {
 		t.Fatal("reversal")
 	}
 	scroll(500, true)
