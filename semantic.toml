@@ -1,19 +1,37 @@
 ["."]
 name = "Folio"
 method = "Go + MyGo，macOS 优先"
-columns = ["diary", "editor", "ui"]
-files."main.go" = { name = "应用定位与写作流程" }
+columns = ["markdown", "workspace", "diary", "git", "ui"]
+files."main.go" = { name = "应用协调" }
+files."design.md" = { name = "架构决策与功能取舍" }
+files."AGENTS.md" = { name = "开发协作约定" }
+files."go.mod" = { name = "应用模块" }
+
+["markdown"]
+name = "独立 Markdown 编辑器"
+method = "提取 ArcMD 正文编辑能力"
+files."go.mod" = { name = "编辑器模块" }
+files."doc.go" = { name = "编辑与排版边界" }
+files."options.go" = { name = "默认写作偏好" }
+files."upstream.md" = { name = "上游来源与移植验证" }
+
+["workspace"]
+name = "写作工作区"
+files."workspace.go" = { name = "文件夹与日记工作区" }
+files."session.go" = { name = "独立编辑现场" }
+files."save.go" = { name = "本地自动保存与冲突处理" }
 
 ["diary"]
-name = "日记目录"
-method = "本地 Markdown 文件，按月、旬、日定位"
-files."calendar.go" = { name = "日期与已有文件的对应关系" }
+name = "日记"
+files."calendar.go" = { name = "按月、旬、日定位文件" }
 
-["editor"]
-name = "正文编辑"
-files."markdown.go" = { name = "Markdown 与内嵌 LaTeX" }
-files."save.go" = { name = "手动保存与中英文间距", method = "autocorrect" }
+["git"]
+name = "版本管理"
+method = "主动调用系统 Git"
+files."repository.go" = { name = "仓库与分支边界" }
+files."commit.go" = { name = "提交并推送" }
 
 ["ui"]
 name = "写作界面"
-files."window.go" = { name = "日历、文件树与今日快捷键" }
+files."window.go" = { name = "滑动切换与今日快捷键" }
+files."sidebar.go" = { name = "日历与文件树" }
