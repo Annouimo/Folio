@@ -41,7 +41,7 @@ files."repository_test.go" = { name = "临时远端、暂存保护与推送重�
 
 ["ui"]
 name = "写作界面"
-files."window.go" = { name = "滑动切换与今日快捷键" }
+files."window.go" = { name = "顶栏、侧栏滑动切换与今日快捷键" }
 files."sidebar.go" = { name = "连续月历与普通文件树" }
 files."appearance.go" = { name = "麦纸与胡桃的统一外观" }
 files."app.go" = { name = "偏好持久化、异步导航、保存与退出" }
