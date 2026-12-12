@@ -80,6 +80,10 @@ func (a *App) swipeSpace(e u.ScrollEvent) bool {
 	}
 	return true
 }
+// 待调整：日记顶栏仅显示日期与星期，省去重复的 Journal；普通文档保留路径。
+// 侧栏开关、前进后退和提交入口统一线性图标。提交使用托盘向上箭头，悬停提示和
+// 辅助功能名称均为“提交并推送”。点击仍打开提交确认面板，不直接推送。
+// 右上角更多使用锚定按钮的紧凑弹出菜单，保留正文现场，Esc 或点外部收起并恢复焦点。
 func (a *App) View() {
 	c := u.Current()
 	u.Shortcut(u.Cmd, u.KeyJ, a.today)

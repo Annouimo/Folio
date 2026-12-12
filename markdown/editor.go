@@ -74,6 +74,8 @@ func (o Options) native() editor.Options {
 	}
 	return x
 }
+// 待调整：Folio 隐藏页首的添加图标、添加封面、添加元数据入口及其悬停占位。
+// 保留既有文档数据、段落手柄和块级菜单，避免影响正文排版和键盘编辑。
 func (e *Editor) View(o Options) {
 	x := o.native()
 	x.Outline, x.OutlineWidth = e.outline, e.outlineWidth

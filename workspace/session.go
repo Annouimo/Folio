@@ -26,6 +26,9 @@ type Session struct {
 	First, Last time.Time
 }
 
+// 待修复：用「## 日志\n\n- {{cursor}}\n」回归首次打开。标题下须保留空列表项，
+// 光标落在该项正文起点。核对去标记前后的解析结构和 UTF-16 位置，避免退到标题末尾。
+// 仅浏览不落盘。首字输入后保存、重开仍是列表，正文不残留任何定位标记。
 func Open(root, path string, isJournal bool, create bool) (*Session, error) {
 	base, err := Read(root, path)
 	if err != nil {

@@ -248,6 +248,10 @@ func exportCellRangePlainText(table *document.Block, cr document.CellRange) stri
 
 func trimNewline(s string) string { return strings.TrimSuffix(s, "\n") }
 
+// 待修复：macOS 复制普通段落到 ChatGPT 时出现 ArcMD v13 JSON 附件。
+// 检查系统实际声明的格式与接收端选择，普通复制对外可直接粘贴文字，内部保留格式。
+// 纯文本模式及纯文本复制命令只写文本。验证 ChatGPT、浏览器、Zed、系统文本编辑器
+// 和 Folio 内互贴，覆盖普通段落、列表与剪切。仅调整格式顺序不能代替跨应用验证。
 // writeClipboard offers a fragment, encoded as data, with its text,
 // Markdown and HTML. When CopyPlainText is enabled, Markdown and HTML are
 // omitted so external apps (including rich editors) paste plain text while
