@@ -1,0 +1,99 @@
+package markdown
+
+import (
+	"errors"
+	"github.com/Annouimo/Folio/markdown/internal/editor"
+	"github.com/Annouimo/Folio/markdown/internal/pdf"
+	"github.com/egoist/mygo/ui"
+	"image"
+	"io"
+)
+
+type Editor struct{ core *editor.Editor }
+type Position struct {
+	Anchor, Caret int
+	Scroll        float32
+}
+type Options struct {
+	Preferences
+	Width   float32
+	Theme   *ui.Theme
+	Changed func()
+	Image   func(string) image.Image
+	Link    func(string)
+}
+
+func New(source string) *Editor      { return &Editor{editor.New(source)} }
+func (e *Editor) Position() Position { return Position{e.core.Anchor, e.core.Caret, e.core.Scroll.Y()} }
+func (e *Editor) Restore(p Position) {
+	e.core.SetSelection(p.Anchor, p.Caret)
+	e.core.Scroll.SetY(p.Scroll)
+}
+func (e *Editor) Focus()            { e.core.RequestFocus = true }
+func (e *Editor) Find(replace bool) { e.core.OpenFind(replace) }
+func (e *Editor) Outline()          { e.core.ToggleOutline() }
+func (e *Editor) Composing() bool   { return e.core.Composing() }
+
+// Revision 只计入提交的编辑，不因光标移动或输入法预编辑递增。
+func (e *Editor) Revision() uint64 { return e.core.Version() }
+func (e *Editor) Text() string     { return e.core.Text() }
+func (e *Editor) Insert(s string)  { e.core.ReplaceText(nil, s) }
+func (e *Editor) Undo()            { e.core.Undo() }
+func (e *Editor) Redo()            { e.core.Redo() }
+
+// Snapshot 在界面线程复制已提交的结构，返回的序列化操作可交给写盘队列。
+func (e *Editor) Snapshot() func() (string, error) {
+	d := e.core.Committed().Clone()
+	return func() (string, error) {
+		if err := d.Validate(); err != nil {
+			return "", err
+		}
+		return editor.ExportMarkdown(d), nil
+	}
+}
+func (o Options) native() editor.Options {
+	x := editor.Options{Folio: true, Width: o.Width, Theme: o.Theme, FontFamily: o.Font, FontSize: o.Size,
+		ShowWordBadge: true, Typewriter: !o.NoTypewriter, Dim: o.Focus, AutoSpace: !o.NoSpacing,
+		NoAutoPair: o.NoPair, CodeNoWrap: o.NoWrap, NoCodeAutoFormat: o.NoFormat, CopyPlainText: o.PlainCopy,
+		OnDocumentChange: o.Changed, OpenLink: o.Link, LoadRawImage: o.Image}
+	if o.Image != nil {
+		x.LoadImage = func(path string) editor.ImageResource {
+			im := o.Image(path)
+			if im == nil {
+				return editor.ImageResource{}
+			}
+			return editor.ImageResource{Bitmap: ui.NewBitmap(im), Width: im.Bounds().Dx(), Height: im.Bounds().Dy(), Local: true}
+		}
+	}
+	return x
+}
+func (e *Editor) View(o Options) { editor.View(e.core, o.native()) }
+
+// ExportPDF 在 MyGo 主线程分页，调用方负责文件事务。
+func (e *Editor) ExportPDF(out io.Writer, title string, o Options) error {
+	if e.Composing() {
+		return errors.New("请先确认输入法候选")
+	}
+	ed := editor.FromDocument(e.core.Committed())
+	w := pdf.NewWriter(out, title)
+	editor.RegisterMathPDFFonts(w)
+	o.Width = 794
+	o.Theme = ui.LightTheme()
+	opt := o.native()
+	var tops []float32
+	ui.Render(func() { tops = ed.Paginate(opt, 1027) }, 1, 1, 1)
+	w.ReservePages(len(tops))
+	w.SetOutlines(ed.ExportOutlines(tops, 1123, 48, pdf.A4Height))
+	for i, t := range tops {
+		b := t + 1027
+		if i+1 < len(tops) {
+			b = tops[i+1]
+		}
+		p := w.NewVectorPage(pdf.A4Width, pdf.A4Height)
+		ed.ExportVectorPage(p, opt, t, b, i, len(tops), tops, 794, 1123, 48)
+		if err := w.FinishVectorPage(p); err != nil {
+			return err
+		}
+	}
+	return w.Close()
+}

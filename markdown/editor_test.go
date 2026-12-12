@@ -1,0 +1,82 @@
+package markdown
+
+import (
+	"bytes"
+	"github.com/egoist/mygo/ui"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestInputAndHistory(t *testing.T) {
+	e := New("")
+	e.Focus()
+	tt := ui.NewTester(func() { e.View(Options{Theme: ui.Current().Theme(), Width: 880}) }, 880, 680)
+	tt.Frame()
+	tt.Type("用")
+	tt.Type("Go")
+	tt.Compose("中文", 2)
+	if !e.Composing() {
+		t.Fatal("composition")
+	}
+	tt.Type("中文")
+	if e.Text() != "用 Go 中文" {
+		t.Fatal(e.Text())
+	}
+	snapshot := e.Snapshot()
+	tt.Type("！")
+	saved, err := snapshot()
+	if err != nil || saved != "用 Go 中文\n" {
+		t.Fatal(saved, err)
+	}
+	e.Undo()
+	e.Redo()
+	if !strings.HasSuffix(e.Text(), "！") {
+		t.Fatal(e.Text())
+	}
+}
+func TestRoundTrip(t *testing.T) {
+	for _, src := range []string{"今天用ArcMD写了3篇日记。\r\n", "中文**Go**测试，中文`go test`测试，中文$x^2$测试。\n", "[项目](https://example.org/Go)\n\n$$\nx^2\n$$\n", "~~~unknown\nunhandled\n~~~\n"} {
+		for range 2 {
+			got, err := New(src).Snapshot()()
+			if err != nil || got != src {
+				t.Fatalf("%q %v", got, err)
+			}
+			src = got
+		}
+	}
+}
+func BenchmarkOpen(b *testing.B) {
+	for _, n := range []int{1, 50, 500} {
+		src := strings.Repeat("今天写下 **Folio** 的设计和 $x^2$。\n\n", n)
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				New(src)
+			}
+		})
+	}
+}
+
+func TestPasteAndExport(t *testing.T) {
+	e := New("")
+	e.Focus()
+	tt := ui.NewTester(func() { e.View(Options{Theme: ui.Current().Theme(), Width: 880}) }, 880, 680)
+	tt.Frame()
+	src := "今天用ArcMD写了3篇日记。"
+	tt.SetClipboard(src)
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	if e.Text() != src {
+		t.Fatal(e.Text())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if tt.Clipboard() != src {
+		t.Fatal(tt.Clipboard())
+	}
+	e = New("# 标题\n\n$x^2$\n\n$$\nx^2\n$$\n")
+	var buf bytes.Buffer
+	if err := e.ExportPDF(&buf, "test", Options{}); err != nil || !bytes.HasPrefix(buf.Bytes(), []byte("%PDF")) {
+		t.Fatal(err, buf.Len())
+	}
+}

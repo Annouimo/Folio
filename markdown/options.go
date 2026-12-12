@@ -11,3 +11,9 @@ package markdown
 //
 // 默认字体、字号、行距、段间距和正文最大宽度沿用 ArcMD。
 // 初版开放字体与字号调整，所有工作区共享；其余排版参数沿用上游默认值。
+
+type Preferences struct {
+	Font                                                                string
+	Size                                                                float32
+	NoSpacing, NoPair, NoTypewriter, NoWrap, NoFormat, PlainCopy, Focus bool
+}

@@ -14,6 +14,9 @@ files."go.mod" = { name = "编辑器模块" }
 files."doc.go" = { name = "编辑与排版边界" }
 files."options.go" = { name = "默认写作偏好" }
 files."upstream.md" = { name = "上游来源与移植验证" }
+files."editor.go" = { name = "单文档公开接口、快照、排版与 PDF" }
+files."editor_test.go" = { name = "输入、剪贴板、公式、往返与导入基准" }
+files."go.sum" = { name = "编辑器依赖校验" }
 
 ["workspace"]
 name = "写作工作区"
@@ -37,3 +40,11 @@ name = "写作界面"
 files."window.go" = { name = "滑动切换与今日快捷键" }
 files."sidebar.go" = { name = "连续月历与普通文件树" }
 files."appearance.go" = { name = "麦纸与胡桃的统一外观" }
+
+["markdown/internal"]
+name = "ArcMD 同名源码子集"
+method = "保留上游包结构与回归测试，变更边界见 upstream.md"
+columns = ["editor", "document", "textlayout", "canvasinput", "tex", "mermaid", "pdf", "imagecodec", "i18n", "uimenu", "uistate", "bookdoc", "database", "dbview", "fsutil", "mindmap", "pdfdoc", "pinyin", "vault", "whiteboard", "wiki", "uitest"]
+
+["markdown/licenses"]
+name = "随包分发的源代码、字体与图标许可"
