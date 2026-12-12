@@ -80,3 +80,21 @@ func TestPasteAndExport(t *testing.T) {
 		t.Fatal(err, buf.Len())
 	}
 }
+func TestOutlineAndImage(t *testing.T) {
+	e := New("# 文档\n\n## 第一节\n\n正文\n")
+	view := func() { e.View(Options{Width: 1200, Theme: ui.Current().Theme()}) }
+	tt := ui.NewTester(view, 1200, 800)
+	tt.Frame()
+	e.Outline()
+	tt.Frame()
+	if !e.core.OutlineOpen() {
+		t.Fatal("outline did not open")
+	}
+	if err := e.InsertMarkdown("![](assets/a.png)"); err != nil {
+		t.Fatal(err)
+	}
+	source, err := e.Snapshot()()
+	if err != nil || !strings.Contains(source, "assets/a.png") {
+		t.Fatal(source, err)
+	}
+}

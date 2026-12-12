@@ -9,7 +9,11 @@ import (
 	"io"
 )
 
-type Editor struct{ core *editor.Editor }
+type Editor struct {
+	core         *editor.Editor
+	outline      bool
+	outlineWidth float32
+}
 type Position struct {
 	Anchor, Caret int
 	Scroll        float32
@@ -21,9 +25,12 @@ type Options struct {
 	Changed func()
 	Image   func(string) image.Image
 	Link    func(string)
+	Attach  func()
+	// LoadPreview 可先返回 loading=true，完成后由宿主调用 ImageReady。
+	LoadPreview func(string) (im image.Image, loading bool)
 }
 
-func New(source string) *Editor      { return &Editor{editor.New(source)} }
+func New(source string) *Editor      { return &Editor{core: editor.New(source)} }
 func (e *Editor) Position() Position { return Position{e.core.Anchor, e.core.Caret, e.core.Scroll.Y()} }
 func (e *Editor) Restore(p Position) {
 	e.core.SetSelection(p.Anchor, p.Caret)
@@ -67,7 +74,37 @@ func (o Options) native() editor.Options {
 	}
 	return x
 }
-func (e *Editor) View(o Options) { editor.View(e.core, o.native()) }
+func (e *Editor) View(o Options) {
+	x := o.native()
+	x.Outline, x.OutlineWidth = e.outline, e.outlineWidth
+	x.SetOutline = func(v bool) { e.outline = v }
+	x.SetOutlineWidth = func(w float32) { e.outlineWidth = w }
+	x.Attach = o.Attach
+	if o.LoadPreview != nil {
+		x.LoadImage = func(path string) editor.ImageResource {
+			im, busy := o.LoadPreview(path)
+			if im == nil {
+				return editor.ImageResource{Loading: busy, Local: true}
+			}
+			return editor.ImageResource{Bitmap: ui.NewBitmap(im), Width: im.Bounds().Dx(), Height: im.Bounds().Dy(), Local: true}
+		}
+	}
+	editor.View(e.core, x)
+}
+func (e *Editor) ImageReady(path string) { e.core.InvalidateImage(path) }
+func (e *Editor) ReleaseImages()         { e.core.ClearImages() }
+func (e *Editor) InsertMarkdown(source string) error {
+	if e.Composing() {
+		return errors.New("请先确认输入法候选")
+	}
+	fragment := editor.ImportMarkdown(source)
+	if err := fragment.Validate(); err != nil {
+		return err
+	}
+	e.core.Engine.Paste(fragment)
+	e.core.Focus()
+	return nil
+}
 
 // ExportPDF 在 MyGo 主线程分页，调用方负责文件事务。
 func (e *Editor) ExportPDF(out io.Writer, title string, o Options) error {

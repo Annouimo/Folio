@@ -1,0 +1,203 @@
+package ui
+
+import (
+	git "github.com/Annouimo/Folio/git"
+	"github.com/Annouimo/Folio/markdown"
+	"github.com/Annouimo/Folio/workspace"
+	u "github.com/egoist/mygo/ui"
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func demo(j bool) *App {
+	a := New("")
+	day := time.Date(2026, 12, 12, 0, 0, 0, 0, time.Local)
+	w := &workspace.Space{Root: "Journal", Journal: j, Path: "2026/12/2026-12-12.md"}
+	src := "# 冬日的河岸\n\n早上七点，推开窗时，河对岸的树只剩下细细的轮廓。昨晚下过雨，石阶上还积着水。\n\n沿着堤岸慢慢走了半小时，经过旧书店时，老板刚好把门打开。今天想记下三个细节。\n\n- 一只白鹭掠过桥洞，水面晃了一下\n- 面包店的第一炉可颂，黄油的香味\n- 风把梧桐叶吹进了自行车筐\n\n## 下午的阅读\n\n读到一段关于**时间与记忆**的文字。在 Folio 里翻到去年今天的日记，发现也写到了这条河。\n\n> 同一条路，慢下来就能看到不同的东西。\n\n#散步  #阅读"
+	if !j {
+		a.Appearance = 2
+		w.Root = "随笔"
+		w.Path = "数学笔记/高斯积分.md"
+		w.Expanded = map[string]bool{"数学笔记": true}
+		a.entries = []workspace.Entry{{Path: "数学笔记", Dir: true}, {Path: "数学笔记/傅里叶级数.md", Depth: 1}, {Path: w.Path, Depth: 1}, {Path: "读书札记", Dir: true}, {Path: "城市漫步.md"}, {Path: "灵感清单.md"}}
+		src = "# 高斯积分\n\n今天从一维积分出发，试着用**极坐标**重新理解它。设 $I=\\int_{-\\infty}^{\\infty} e^{-x^2} dx$，平方后得到二维积分。\n\n$$\nI^2=\\int_0^{2\\pi}\\int_0^\\infty e^{-r^2}r\\,dr\\,d\\theta=\\pi\n$$\n\n## 数值验证\n\n取有限区间上的中点近似，逐步减小步长。\n\n```go\nsum := 0.0\nfor x := -6.0; x < 6; x += 0.001 {\n    sum += math.Exp(-x*x) * 0.001\n}\n```\n\n结果趋近于 $\\sqrt{\\pi}$。"
+	}
+	ed := markdown.New(src)
+	ed.Focus()
+	w.Current = &workspace.Session{Editor: ed, Root: w.Root, Path: w.Path}
+	a.Spaces = []*workspace.Space{w}
+	a.anchor(day)
+	for i := -5; i <= 0; i++ {
+		a.months[day.AddDate(0, i, 0).Format("2006/01")] = map[int]bool{1: true, 2: true, 4: true, 5: true, 8: true, 9: true, 10: true, 12: true, 16: true, 18: true, 19: true, 23: true, 25: true, 29: true}
+	}
+	return a
+}
+func TestWindow(t *testing.T) {
+	for _, mode := range []string{"journal", "writing", "welcome", "settings", "commit"} {
+		a := demo(mode != "writing")
+		if mode == "welcome" {
+			a = New("")
+		}
+		if mode == "commit" {
+			a.show("git")
+			a.review = git.Review{Branch: "dev", Target: "origin/dev", Changes: []git.Change{
+				{Path: "2026/12/2026-12-10.md", Kind: "?"},
+				{Path: "2026/12/2026-12-11.md", Kind: "?"},
+				{Path: "2026/12/2026-12-12.md", Kind: "?"},
+				{Path: "template.md", Kind: "M"},
+			}}
+			a.review.Defaults(time.Date(2026, 12, 12, 7, 30, 0, 0, time.Local))
+			a.suggested = a.review.Suggest()
+			a.field.Set(a.suggested)
+		}
+		if mode == "settings" {
+			a.show("settings")
+		}
+		tt := u.NewTester(a.View, 1180, 800)
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		if dir := os.Getenv("FOLIO_SHOTS"); dir != "" {
+			f, err := os.Create(filepath.Join(dir, mode+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+		}
+		if mode == "commit" {
+			a.field.Set("journal: 自定义说明")
+			if err := tt.Click("○   M    template.md"); err != nil {
+				t.Fatal(err)
+			}
+			if a.field.Peek() != "journal: 自定义说明" || !a.review.Changes[3].Selected {
+				t.Fatal("selection or message lost")
+			}
+		}
+		if mode == "journal" || mode == "writing" {
+			before := a.doc().Editor.Text()
+			tt.Type("新")
+			if before == a.doc().Editor.Text() {
+				t.Fatal("input was lost")
+			}
+		}
+	}
+}
+func BenchmarkVisibleInput(b *testing.B) {
+	a := demo(true)
+	tt := u.NewTester(a.View, 1180, 800)
+	tt.Frame()
+	for b.Loop() {
+		tt.Type("字")
+		tt.Frame()
+	}
+}
+
+// 用可控主线程队列复现打开、编辑、切换、异步保存和恢复。
+func TestWorkspaceLifecycle(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "template.md"), []byte("早{{cursor}}好"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := New(filepath.Join(t.TempDir(), "session.json"))
+	tasks := make(chan func(), 64)
+	a.dispatch = func(f func()) { tasks <- f }
+	wait := func(done func() bool) {
+		t.Helper()
+		timeout := time.After(5 * time.Second)
+		for !done() {
+			select {
+			case fn := <-tasks:
+				fn()
+			case <-timeout:
+				t.Fatal("timeout", a.notice.Peek())
+			}
+		}
+	}
+	a.Spaces = []*workspace.Space{{Root: root, Journal: true}, {Root: t.TempDir()}}
+	tt := u.NewTester(a.View, 1100, 740)
+	tt.Frame()
+	a.activate(0)
+	wait(func() bool { return a.doc() != nil })
+	tt.Frame()
+	d := a.doc()
+	month := a.month
+	tt.Scroll(u.Point{X: 100, Y: 320}, 0, -1800)
+	tt.Advance(time.Second)
+	if !a.month.Before(month) || d != a.doc() {
+		t.Fatal("calendar did not advance independently", month, a.month)
+	}
+	if d.Editor.Position().Caret != 1 {
+		t.Fatal(d.Editor.Position())
+	}
+	tt.Compose("shang", 5)
+	if !d.Editor.Composing() || d.Dirty() {
+		t.Fatal("uncommitted IME text")
+	}
+	a.activate(1)
+	if a.Active != 0 {
+		t.Fatal("switched mid-composition")
+	}
+	tt.Type("上")
+	tt.Frame()
+	if d.Editor.Text() != "早上好" {
+		t.Fatal(d.Editor.Text())
+	}
+	a.activate(1)
+	tt.Frame()
+	wait(func() bool { return d.Disk.Exists && !d.Writing })
+	if d.Disk.Text != "早上好\n" {
+		t.Fatal(d.Disk)
+	}
+	a.activate(0)
+	tt.Frame()
+	if a.doc() != d {
+		t.Fatal("lost resident document")
+	}
+	a.Manual = true
+	d.Editor.Undo()
+	if d.Editor.Text() != "早好" {
+		t.Fatal("undo history lost")
+	}
+	d.Editor.Redo()
+	a.remember()
+	b := New(a.config)
+	if b.space().Root != root || b.space().Position.Caret != d.Editor.Position().Caret {
+		t.Fatal("restore")
+	}
+}
+
+func TestFrameSamples(t *testing.T) {
+	if os.Getenv("FOLIO_MEASURE") == "" {
+		t.Skip("set FOLIO_MEASURE for timing")
+	}
+	a := demo(true)
+	other := demo(false).space()
+	a.Spaces = append(a.Spaces, other)
+	start := time.Now()
+	tt := u.NewTester(a.View, 1180, 800)
+	tt.Frame()
+	t.Log("first frame, resident text", time.Since(start))
+	sample := func(name string, n int, fn func(int)) {
+		times := make([]time.Duration, n)
+		for i := range times {
+			start := time.Now()
+			fn(i)
+			times[i] = time.Since(start)
+		}
+		slices.Sort(times)
+		t.Logf("%s n=%d median=%v p95=%v max=%v", name, n, times[n/2], times[(n*95+99)/100-1], times[n-1])
+	}
+	sample("text event to frame", 300, func(i int) { tt.Type("写") })
+	if !strings.Contains(a.doc().Editor.Text(), strings.Repeat("写", 300)) {
+		t.Fatal("lost input")
+	}
+	sample("resident remount", 100, func(i int) { a.Active = (i + 1) % 2; a.doc().Editor.Focus(); a.redraw(); tt.Frame() })
+	sample("text event through CPU raster", 50, func(i int) { tt.Type("字"); tt.Image() })
+}

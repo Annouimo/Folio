@@ -7,3 +7,161 @@ package ui
 //
 // 已有日记用正常字色，缺记与未来日期稍淡。今天用强调色，选中日期用圆形背景，
 // 两者重合时优先保证选中文字清晰。不画圆点、热力图或明显的月份分隔线。
+
+import (
+	"fmt"
+	"github.com/Annouimo/Folio/journal"
+	s "github.com/egoist/mygo/style"
+	u "github.com/egoist/mygo/ui"
+	"path/filepath"
+	"time"
+)
+
+const rail = 252
+
+func monthHeight(m time.Time) float32 {
+	return 42 + float32(((int(m.Weekday())+6)%7+m.AddDate(0, 1, -1).Day()+6)/7)*30
+}
+func (a *App) anchor(d time.Time) {
+	a.month = time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, d.Location())
+	var y float32
+	for i := -5; i <= 0; i++ {
+		y += monthHeight(a.month.AddDate(0, i, 0))
+	}
+	a.scroller.ScrollTo(0, max(0, y-max(280, a.height-145)))
+}
+func (a *App) side() {
+	w := a.space()
+	p := a.p
+	u.Column().Style(s.Width(rail), s.NoShrink(true), s.Height(s.Fill), s.Padding(0, 14, 10, 14)).Children(func() {
+		u.Row().Style(s.Height(44), s.Align(s.Center)).Children(func() {
+			a.button(filepath.Base(w.Root)+"  ⌄", func() { a.show("spaces") }, true)
+			u.Spacer()
+			if w.Journal {
+				a.button("今天", a.today, false)
+			} else {
+				a.button("＋", func() { a.show("new") }, false)
+			}
+		})
+		if w.Journal {
+			u.Row().Style(s.Height(28), s.Align(s.Center)).Children(func() {
+				for _, day := range "一二三四五六日" {
+					u.Box().Style(s.Width(32), s.Align(s.Center)).Children(func() { label(string(day), 12, p.muted) })
+				}
+			})
+		}
+		if w.Journal && a.dispatch != nil {
+			// 靠近边界时换入相邻两个月，并补偿移入/移出月份的准确高度。
+			scroll := a.scroller
+			u.Watch(scroll.Y, func(y, prev float32) {
+				maxY := scroll.MaxY()
+				if scroll != a.scroller || maxY < 600 || prev == y {
+					return
+				}
+				delta := 0
+				if y < 100 && y < prev {
+					delta = -2
+				} else if maxY-y < 100 && y > prev {
+					delta = 2
+				}
+				if delta == 0 {
+					return
+				}
+				a.shiftMonths(delta, y)
+			})
+		}
+		u.DynamicOn(a.nav.Get, func(int) {
+			u.ScrollView().Style(s.Grow(1), s.MinHeight(0)).TrackScroll(a.scroller).Children(func() {
+				if w.Journal {
+					for i := -5; i <= 2; i++ {
+						a.calendar(a.month.AddDate(0, i, 0))
+					}
+				} else {
+					for _, entry := range a.entries {
+						name := filepath.Base(entry.Path)
+						if entry.Dir {
+							if w.Expanded[entry.Path] {
+								name = "⌄   " + name
+							} else {
+								name = "›   " + name
+							}
+						} else {
+							name = "   " + name[:len(name)-3]
+						}
+						item := u.Row().Style(s.Height(33), s.Align(s.Center), s.Radius(7), s.PaddingLeft(8+float32(entry.Depth)*14), s.Hover(s.Background(p.accent.Alpha(.09))))
+						if entry.Path == w.Path {
+							item.Style(s.Background(p.accent.Alpha(.15)))
+						}
+						item.OnClick(func() {
+							if entry.Dir {
+								w.Expanded[entry.Path] = !w.Expanded[entry.Path]
+								a.refresh()
+							} else {
+								a.open(entry.Path, false, 1)
+							}
+						}).Children(func() { label(name, 14, p.ink) })
+					}
+				}
+			})
+		})
+	})
+}
+func (a *App) calendar(m time.Time) {
+	p := a.p
+	today := time.Now()
+	days := a.months[m.Format("2006/01")]
+	lead := (int(m.Weekday()) + 6) % 7
+	last := m.AddDate(0, 1, -1).Day()
+	u.Column().Style(s.Height(monthHeight(m)), s.NoShrink(true)).Children(func() {
+		u.Row().Style(s.Height(42), s.Align(s.Center), s.PaddingLeft(7)).Children(func() {
+			u.Text(m.Format("2006 年 1 月")).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.ink))
+		})
+		for row := 0; row*7 < last+lead; row++ {
+			u.Row().Style(s.Height(30)).Children(func() {
+				for col := 0; col < 7; col++ {
+					day := row*7 + col - lead + 1
+					u.Box().Style(s.Width(32), s.Height(30), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+						if day < 1 || day > last {
+							return
+						}
+						d := m.AddDate(0, 0, day-1)
+						path := journal.Path(d)
+						c := p.muted
+						if days[day] && !d.After(today) {
+							c = p.ink
+						}
+						weight := 400
+						if path == journal.Path(today) {
+							c = p.accent
+							weight = 700
+						}
+						cell := u.Box().Style(s.Width(27), s.Height(27), s.Align(s.Center), s.Justify(s.Center), s.Radius(14), s.Hover(s.Background(p.accent.Alpha(.12))))
+						if path == a.space().Path {
+							cell.Style(s.Background(p.accent))
+							c = p.bar
+							weight = 600
+						}
+						cell.Label(d.Format(time.DateOnly)).OnClick(func() { a.open(path, false, 1) }).Children(func() {
+							u.Text(fmt.Sprint(day)).Style(s.FontSize(13), s.FontWeight(weight), s.TextColor(c))
+						})
+					})
+				}
+			})
+		}
+	})
+}
+
+// 导航窗口变化不重建正文，旧栏位与新栏位的交集沿用已有结果。
+func (a *App) shiftMonths(delta int, y float32) {
+	first := a.month.AddDate(0, -5, 0)
+	for i := 0; i < delta; i++ {
+		y -= monthHeight(first.AddDate(0, i, 0))
+	}
+	for i := -1; i >= delta; i-- {
+		y += monthHeight(first.AddDate(0, i, 0))
+	}
+	a.month = a.month.AddDate(0, delta, 0)
+	a.scroller.ScrollTo(0, max(0, y))
+	a.nav.Set(a.nav.Peek() + 1)
+	a.refresh()
+}
