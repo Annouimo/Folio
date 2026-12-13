@@ -2,7 +2,7 @@
 
 Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接存为 UTF-8 Markdown，可用外部工具查看。采用 Go、MyGo 和独立的 [Markdown 编辑器](markdown/upstream.md)。
 
-正式发布暂停。dev 用于验证[日常写作体验](docs/writing-polish.md)，已有候选版记录保留。
+正在准备 [v1.0.0 分架构发行包](docs/v1-release.md)。以下安装说明对应现有开发验证包。
 
 ## 安装和升级
 

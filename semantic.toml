@@ -99,6 +99,7 @@ method = "在 dev 生成限期下载的镜像与校验值，不创建 Release"
 ["docs"]
 name = "开发交接"
 method = "按轮次记录变更范围与验收场景，长期取舍见 design.md"
+files."v1-release.md" = { name = "首发交接", method = "验证保存与分架构安装，验收后按同一提交发布" }
 files."writing-polish.md" = { name = "日常写作体验收尾", method = "精简交互、协调工作区过渡，复测静置与保存" }
 files."editor-refactor.md" = { name = "编辑器精简记录" }
 files."release.md" = { name = "候选版验收记录" }
