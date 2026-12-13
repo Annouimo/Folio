@@ -167,9 +167,7 @@ func (e *Editor) Command(name string, run bool) bool {
 		return false
 	}
 	selected := e.Anchor != e.Caret || len(e.blocks.ids) > 0
-	if !selected {
-		selected = isAtomicVisualBlock(e.Engine.LeafAt(e.Caret).Block)
-	}
+
 	enabled := false
 	switch name {
 	case "copy", "copyPlain":
@@ -184,7 +182,7 @@ func (e *Editor) Command(name string, run bool) bool {
 		enabled = e.Len() > 0 || selected
 	case "paste", "pasteAndMatchStyle":
 		enabled = !e.ReadOnly
-	case "bold", "italic", "underline", "strikethrough", "clearFormatting":
+	case "bold", "italic", "strikethrough", "clearFormatting":
 		enabled = e.canInlineFormat()
 	}
 	if !enabled || !run {

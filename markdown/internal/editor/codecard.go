@@ -28,7 +28,7 @@ func codeDecZoom(d decoration) float32 {
 }
 
 func isNormalCodeBlock(b *document.Block) bool {
-	return b != nil && b.Kind == "code" && !isMermaidBlock(b) && !isWhiteboardBlock(b)
+	return b != nil && b.Kind == "code" && !isMermaidBlock(b)
 }
 
 func (e *Editor) isCodeFolded(b *document.Block) bool {
@@ -55,6 +55,7 @@ func (e *Editor) ToggleCodeFold(id string) {
 	if e.langOpen && e.langID == id {
 		e.closeLangPicker()
 	}
+
 	e.Engine.ToggleFold(id)
 	e.sync()
 	e.revealKey = [2]uint64{e.Revision(), uint64(e.Caret)}
@@ -290,7 +291,7 @@ func (e *Editor) handleCodeCardPointer(d decoration, x, y float32, clicks int) b
 		return true
 	}
 	if in(codeHeaderRect(d)) {
-		e.colorOpen = false
+
 		e.closeLangPicker()
 		if clicks >= 2 {
 			e.ToggleCodeFold(d.id)

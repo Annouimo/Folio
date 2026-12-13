@@ -11,8 +11,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-const fragmentFormat transfer.Format = "application/vnd.arcmd.document+json"
-
 func (e *Editor) copySelection(write func(string)) {
 	r := e.Selection().Range
 	if r.Start == r.End {
@@ -81,7 +79,7 @@ func (e *Editor) clipboardPlainText(r ui.TextInputRange, fragment *document.Docu
 
 func (e *Editor) selectionPlainText(r ui.TextInputRange, fragment *document.Document, slice string) string {
 	a, z := e.LeafAt(r.Start), e.LeafAt(r.End)
-	if a.Block == z.Block && a.Block.Kind != "rule" && !isAtomicVisualBlock(a.Block) {
+	if a.Block == z.Block && a.Block.Kind != "rule" {
 		if literalBlock(a.Block.Kind) {
 			return slice
 		}
@@ -152,7 +150,7 @@ func exportFragmentPlainBlocksForPaste(doc *document.Document) string {
 
 func collectPlainTextBlocks(blocks []*document.Block, out *[]plainTextItem) {
 	for _, b := range blocks {
-		if b == nil || b.Kind == "rule" || isAtomicVisualBlock(b) {
+		if b == nil || b.Kind == "rule" {
 			continue
 		}
 		switch b.Kind {
@@ -178,10 +176,6 @@ func collectPlainTextBlocks(blocks []*document.Block, out *[]plainTextItem) {
 			}
 		case "blockquote":
 			collectPlainTextBlocks(b.Children, out)
-		case "columns":
-			for _, col := range b.Children {
-				collectPlainTextBlocks(col.Children, out)
-			}
 		case "image":
 			if alt := strings.ReplaceAll(b.Text(), "\u2028", "\n"); alt != "" {
 				*out = append(*out, plainTextItem{text: alt})
@@ -199,7 +193,7 @@ func collectPlainTextBlocks(blocks []*document.Block, out *[]plainTextItem) {
 
 func (e *Editor) writePlainClipboard(text string, write func(string)) {
 
-	if e.folioClipboard() {
+	{
 		localFragment.generation = 0
 		localFragment.text = ""
 		localFragment.data = ""
@@ -221,7 +215,7 @@ func inlineLiteralRuns(b *document.Block, from, to int) bool {
 		return false
 	}
 	for _, r := range runs {
-		if !r.Style.Code && !r.Style.Kbd {
+		if !r.Style.Code {
 			return false
 		}
 	}
@@ -261,60 +255,43 @@ var localFragment struct {
 	text, data string
 }
 
-func (e *Editor) folioClipboard() bool { return e.mount != nil && e.mount.options.Folio }
-func (e *Editor) writeClipboard(fragment *document.Document, data, text string) {
-	if e.folioClipboard() {
-		e.writePlainClipboard(text, nil)
-		if gen := clipboardGeneration(); !e.copyPlainText && gen != 0 && len(data) < 16<<20 {
-			localFragment.generation, localFragment.text, localFragment.data = gen, text, data
-		}
-		return
+func (e *Editor) writeClipboard(_ *document.Document, data, text string) {
+	e.writePlainClipboard(text, nil)
+	if gen := clipboardGeneration(); !e.copyPlainText && gen != 0 && len(data) < 16<<20 {
+		localFragment.generation, localFragment.text, localFragment.data = gen, text, data
 	}
-	if e.copyPlainText {
-		e.services.Clipboard().SetData(transfer.New(transfer.NewItem(
-			transfer.Bytes(fragmentFormat, []byte(data)),
-			transfer.Bytes(transfer.Text, []byte(text)),
-		)))
-		return
-	}
-	e.services.Clipboard().SetData(transfer.New(transfer.NewItem(
-		transfer.Bytes(fragmentFormat, []byte(data)),
-		transfer.Bytes(transfer.Text, []byte(text)),
-		transfer.Bytes(transfer.Markdown, []byte(ExportMarkdown(fragment))),
-		transfer.Bytes(transfer.HTML, []byte(ExportHTML(fragment))),
-	)))
 }
-
+func (e *Editor) localCopy() *document.Document {
+	if localFragment.generation == 0 || clipboardGeneration() != localFragment.generation {
+		return nil
+	}
+	text, err := e.services.Clipboard().Data(transfer.Text).Read(transfer.Text)
+	if err != nil || string(text) != localFragment.text {
+		return nil
+	}
+	d, _ := document.Decode(localFragment.data)
+	return d
+}
 func (e *Editor) pastePlainSelection(read func() string) {
 	if e.ReadOnly {
 		return
 	}
-	offered := e.services.Clipboard().Formats()
-	hasFragment := len(offered) == 0 || slices.Contains(offered, fragmentFormat)
-	if hasFragment {
-		if data, err := e.services.Clipboard().Data(fragmentFormat).Read(fragmentFormat); err == nil && len(data) > 0 && len(data) < 16<<20 {
-			if doc, err := document.Decode(string(data)); err == nil {
-				e.UnmarkText()
-				e.clearBlocks()
-				targetKind := e.Engine.LeafAt(min(e.Anchor, e.Caret)).Block.Kind
-				var plain string
-				if len(doc.Blocks) == 1 && !isAtomicVisualBlock(doc.Blocks[0]) && literalBlock(doc.Blocks[0].Kind) {
-					plain = strings.ReplaceAll(doc.VisiblePlainText(), "\u2028", "\n")
-				} else if literalBlock(targetKind) || targetKind == "cell" {
-					plain = exportFragmentPlainText(doc)
-				} else {
-					plain = exportFragmentPlainBlocksForPaste(doc)
-				}
-				e.Buffer.ReplaceText(nil, plain)
-				return
-			}
-		}
-	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.Buffer.ReplaceText(nil, read())
+	text := read()
+	if doc := e.localCopy(); doc != nil {
+		kind := e.Engine.LeafAt(min(e.Anchor, e.Caret)).Block.Kind
+		switch {
+		case len(doc.Blocks) == 1 && literalBlock(doc.Blocks[0].Kind):
+			text = strings.ReplaceAll(doc.VisiblePlainText(), "\u2028", "\n")
+		case literalBlock(kind) || kind == "cell":
+			text = exportFragmentPlainText(doc)
+		default:
+			text = exportFragmentPlainBlocksForPaste(doc)
+		}
+	}
+	e.Buffer.ReplaceText(nil, text)
 }
-
 func (e *Editor) pasteSelection(read func() string) {
 	if e.ReadOnly {
 		return
@@ -326,11 +303,6 @@ func (e *Editor) pasteSelection(read func() string) {
 		return len(offered) == 0 || slices.Contains(offered, f)
 	}
 	readFormat := func(f transfer.Format) ([]byte, bool) {
-		if f == fragmentFormat && e.folioClipboard() && localFragment.generation != 0 && clipboardGeneration() == localFragment.generation {
-			if b, err := e.services.Clipboard().Data(transfer.Text).Read(transfer.Text); err == nil && string(b) == localFragment.text {
-				return []byte(localFragment.data), true
-			}
-		}
 		if !hasFormat(f) {
 			return nil, false
 		}
@@ -338,8 +310,8 @@ func (e *Editor) pasteSelection(read func() string) {
 		return b, err == nil && len(b) > 0
 	}
 
-	if data, ok := readFormat(fragmentFormat); ok && len(data) < 16<<20 {
-		if doc, err := document.Decode(string(data)); err == nil {
+	{
+		if doc := e.localCopy(); doc != nil {
 			if inLiteral {
 				plain := doc.VisiblePlainText()
 				if kind == "code" {
@@ -413,7 +385,7 @@ func (e *Editor) pasteSelection(read func() string) {
 		}
 	}
 	style := e.Engine.CurrentStyle()
-	literalInline := kind == "cell" || style.Code || style.Kbd
+	literalInline := kind == "cell" || style.Code
 	canPasteMarkdown := !literalBlock(kind) && !literalInline
 	if hasMD && kind != "code" && kind != "raw" && !literalInline {
 		text = string(mdBytes)
@@ -587,7 +559,7 @@ func pastedMath(source string) *document.Document {
 // plain text, worth pasting as structure.
 func rich(doc *document.Document) bool {
 	for _, b := range doc.Blocks {
-		if b.Kind != "paragraph" || b.Align != "" || b.Indent != 0 || b.Background != "" || len(b.Comments) > 0 {
+		if b.Kind != "paragraph" || b.Align != "" || b.Indent != 0 || len(b.Comments) > 0 {
 			return true
 		}
 		for _, r := range b.Runs {

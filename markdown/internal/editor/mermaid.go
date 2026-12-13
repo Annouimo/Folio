@@ -497,17 +497,17 @@ func (e *Editor) paintMermaid(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme)
 	return r.mermaidHidden
 }
 
-func mermaidBlueCallout(pg Page) Callout {
-	if c, ok := pg.Callouts[""]; ok && c.Fill.A > 0 {
+func mermaidBlueDiagramTone(pg Page) DiagramTone {
+	if c, ok := pg.DiagramTones[""]; ok && c.Fill.A > 0 {
 		return c
 	}
-	return pg.Callouts["blue"]
+	return pg.DiagramTones["blue"]
 }
 
 func (e *Editor) paintMermaidDiagram(p *ui.Painter, diag mermaid.Diagram, ox, oy float32, t *ui.Theme) {
 	pg := e.page
-	blue := mermaidBlueCallout(pg)
-	yellow := pg.Callouts["yellow"]
+	blue := mermaidBlueDiagramTone(pg)
+	yellow := pg.DiagramTones["yellow"]
 
 	// 1. Background containers (subgraphs & fragments).
 	for _, s := range diag.Shapes {
@@ -547,7 +547,7 @@ func (e *Editor) paintMermaidDiagram(p *ui.Painter, diag mermaid.Diagram, ox, oy
 	}
 }
 
-func mermaidShapeColors(s mermaid.ShapeOp, t *ui.Theme, pg Page, blue, yellow Callout) (fill, border style.Color, strokeW float32) {
+func mermaidShapeColors(s mermaid.ShapeOp, t *ui.Theme, pg Page, blue, yellow DiagramTone) (fill, border style.Color, strokeW float32) {
 	strokeW = 1.25
 	switch s.Role {
 	case mermaid.RoleSubgraph, mermaid.RoleFragment:
@@ -590,7 +590,7 @@ func mermaidShapeColors(s mermaid.ShapeOp, t *ui.Theme, pg Page, blue, yellow Ca
 	}
 }
 
-func (e *Editor) paintMermaidShape(p *ui.Painter, s mermaid.ShapeOp, ox, oy float32, t *ui.Theme, pg Page, blue, yellow Callout) {
+func (e *Editor) paintMermaidShape(p *ui.Painter, s mermaid.ShapeOp, ox, oy float32, t *ui.Theme, pg Page, blue, yellow DiagramTone) {
 	x, y, w, h := ox+s.X, oy+s.Y, s.W, s.H
 	r := ui.Rect{X: x, Y: y, W: w, H: h}
 	fill, border, strokeW := mermaidShapeColors(s, t, pg, blue, yellow)
@@ -1002,13 +1002,6 @@ func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify 
 		Role(ui.RoleImage).Label(i18n.T("图表预览画布：滚轮缩放，拖动平移"))
 	canvas.Style(style.Pressed(style.Cursor(style.CursorGrabbing)))
 	ui.Watch(watch, func(_, _ uint64) { canvas.Repaint() })
-	dragBy(canvas, func(dx, dy float32) {
-		v.pan.X += dx
-		v.pan.Y += dy
-		v.clampPan(w, h)
-		v.shownPan = v.pan
-		canvas.Repaint()
-	}, nil)
 
 	handleCanvasInput := canvasinput.Handler(func(ev canvasinput.Event) bool {
 

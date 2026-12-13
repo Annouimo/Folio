@@ -28,14 +28,6 @@ func (e *Editor) relayoutText(o Options) bool {
 	if b.ID != change.ID || old.leaf.Block.ID != change.ID {
 		return false
 	}
-	if e.Doc.HeadingNumbering && b.Kind == "heading" && old.leaf.Owner == b.ID &&
-		!(e.Doc.HasPageTitle() && e.Doc.Blocks[0].ID == b.ID) {
-		// Starting or clearing a heading changes all following section numbers.
-		wasNumbered := e.layoutInputs.headingNumbers[b.ID] != ""
-		if wasNumbered != (b.VisibleText() != "") {
-			return false
-		}
-	}
 	if old.leaf.Owner != b.ID {
 		return e.relayoutTable(o, change, i)
 	}
@@ -84,9 +76,7 @@ func (e *Editor) relayoutText(o Options) bool {
 			e.outlineState.version++
 		}
 	}
-	if _, marked := e.bookmarks.marks[b.ID]; marked {
-		e.outlineState.version++
-	}
+
 	handleShift := float32(0)
 	if j, ok := e.handleIDs[b.ID]; ok {
 		h := e.indexedHandle(j)
@@ -180,9 +170,7 @@ func (e *Editor) relayoutTable(o Options, change document.TextChange, rowIndex i
 	}
 	oldHeight := oldTable.rect.H + 44
 	e.shiftFollowing(to, start+oldHeight, height-oldHeight, decStart, decEnd, owner, 0)
-	if _, marked := e.bookmarks.marks[owner]; marked {
-		e.outlineState.version++
-	}
+
 	return true
 }
 

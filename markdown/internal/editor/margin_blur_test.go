@@ -269,7 +269,7 @@ func TestSideMarginClickDismissesFormulasAndKeepsTextDrag(t *testing.T) {
 	}
 }
 
-func TestSideMarginCursorWideTableAndBookmarks(t *testing.T) {
+func TestSideMarginCursorWideTable(t *testing.T) {
 	md := strings.Join([]string{
 		"Short line",
 		"",
@@ -278,22 +278,13 @@ func TestSideMarginCursorWideTableAndBookmarks(t *testing.T) {
 		"| alpha value one | beta value two | gamma value three | delta value four | epsilon value five | zeta value six |",
 	}, "\n")
 	e := New(md)
-	bookmarked := map[string]string{}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 
 		w := c.Size().Get().Width
 		View(e, Options{
-			Width:     w,
-			Theme:     c.Theme(),
-			Bookmarks: bookmarked,
-			ToggleBookmark: func(id string) {
-				if _, ok := bookmarked[id]; ok {
-					delete(bookmarked, id)
-				} else {
-					bookmarked[id] = "mark"
-				}
-			},
+			Width: w,
+			Theme: c.Theme(),
 		})
 	}, 1400, 650)
 	tt.Frame()
@@ -320,24 +311,6 @@ func TestSideMarginCursorWideTableAndBookmarks(t *testing.T) {
 	tt.Frame()
 	if tt.Cursor() != s.CursorDefault {
 		t.Fatalf("expected CursorDefault in right margin, got %v", tt.Cursor())
-	}
-
-	// Hovering the right-margin bookmark button keeps pointer cursor and clicking it keeps editor focus.
-	tt.MoveTo(ui.Point{X: bounds.X + e.padding + 20, Y: paraY})
-	tt.Frame()
-	mark, ok := tt.Find("添加书签")
-	if !ok {
-		t.Fatal("missing bookmark hover button")
-	}
-	tt.MoveTo(ui.Point{X: mark.X + mark.W/2, Y: mark.Y + mark.H/2})
-	tt.Frame()
-	if tt.Cursor() != s.CursorPointer {
-		t.Fatalf("expected CursorPointer over bookmark button, got %v", tt.Cursor())
-	}
-	tt.ClickAt(ui.Point{X: mark.X + mark.W/2, Y: mark.Y + mark.H/2})
-	tt.Frame()
-	if _, ok := bookmarked[e.Doc.Blocks[0].ID]; !ok || !tt.Focused("文档") {
-		t.Fatalf("bookmark button click should toggle bookmark and preserve focus: bookmarked=%v focused=%v", ok, tt.Focused("文档"))
 	}
 
 	// Wide table extending past the standard prose column remains editable in its extended cells.

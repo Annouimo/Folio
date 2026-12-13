@@ -150,7 +150,7 @@ func TestImageSelectionDeleteAndUndo(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDelete)
 	if len(e.Doc.Blocks) != 2 {
-		t.Fatal("selected picture did not delete")
+		t.Fatal("selected picture did not delete", e.Caret, e.focused, e.imageCaptionID, e.captionedImages, e.Text())
 	}
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyZ)

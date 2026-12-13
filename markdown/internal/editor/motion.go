@@ -29,10 +29,6 @@ type blockSlide struct {
 	dx, dy       float32
 }
 
-type calloutMotion struct {
-	fill, border, icon style.Color
-}
-
 type codeCardMotion struct {
 	laidH   float32
 	dh      float32
@@ -52,21 +48,21 @@ type motionState struct {
 	foldAngles map[string]float32
 	foldFade   map[string]float32
 	dimGlow    map[string]float32
-	callouts   map[string]calloutMotion
-	codeCards  map[string]codeCardMotion
-	seen       map[string]bool
-	dimOwner   string
-	wasDim     bool
-	at         time.Time
-	doc        *document.Document
-	revision   uint64
-	width      float32
-	padding    float32
-	bodyWidth  float32
-	zoom       float32
-	resizing   bool
-	ready      bool
-	moving     bool
+
+	codeCards map[string]codeCardMotion
+	seen      map[string]bool
+	dimOwner  string
+	wasDim    bool
+	at        time.Time
+	doc       *document.Document
+	revision  uint64
+	width     float32
+	padding   float32
+	bodyWidth float32
+	zoom      float32
+	resizing  bool
+	ready     bool
+	moving    bool
 
 	// Anchors are kept even when still; only nonzero table offsets need lookups.
 	tableSliding bool
@@ -146,7 +142,7 @@ func (m *motionState) reset(doc *document.Document, width, padding, bodyWidth, z
 	clear(m.foldAngles)
 	clear(m.foldFade)
 	clear(m.dimGlow)
-	clear(m.callouts)
+
 	clear(m.codeCards)
 	clear(m.seen)
 	m.dimOwner = ""
@@ -173,7 +169,7 @@ func (e *Editor) updateMotion(now time.Time, o Options) {
 		m.foldAngles = make(map[string]float32, 16)
 		m.foldFade = make(map[string]float32, 16)
 		m.dimGlow = make(map[string]float32, 8)
-		m.callouts = make(map[string]calloutMotion, 8)
+
 		m.codeCards = make(map[string]codeCardMotion, 8)
 		m.seen = make(map[string]bool, 64)
 	}
@@ -210,7 +206,6 @@ func (e *Editor) updateMotion(now time.Time, o Options) {
 			m.wasDim = true
 			m.dimOwner = e.Engine.LeafAt(e.Caret).Owner
 		}
-		e.recordCalloutColors(true, 1)
 		e.recordCodeCards(true, 0, 1, 1)
 		e.recordTableRowAnchors(true, false, 1)
 		e.recordTableColAnchors(true, false, 1)
@@ -411,15 +406,12 @@ func (e *Editor) updateMotion(now time.Time, o Options) {
 		delete(m.indents, id)
 	}
 
-	calloutAlpha := float32(0)
 	codeOpenAlpha := float32(0)
 	codeHoverAlpha := float32(0)
 	if dt > 0 {
-		calloutAlpha = 1 - float32(math.Exp(-dt/0.042))
 		codeOpenAlpha = 1 - float32(math.Exp(-dt/0.035))
 		codeHoverAlpha = 1 - float32(math.Exp(-dt/0.032))
 	}
-	e.recordCalloutColors(false, calloutAlpha)
 	e.recordCodeCards(false, decay, codeOpenAlpha, codeHoverAlpha)
 	e.recordTableRowAnchors(false, revChanged, decay)
 	e.recordTableColAnchors(false, revChanged, decay)
@@ -533,7 +525,6 @@ func (e *Editor) stepMotion(now time.Time) {
 			m.moving = true
 		}
 	}
-	e.recordCalloutColors(false, 1-float32(math.Exp(-dt/0.042)))
 	e.recordCodeCards(false, decay, 1-float32(math.Exp(-dt/0.035)), 1-float32(math.Exp(-dt/0.032)))
 	e.updateDragShifts(dt)
 }
@@ -640,40 +631,6 @@ func colorClose(a, b style.Color) bool {
 		return d
 	}
 	return diff(a.R, b.R) <= 1 && diff(a.G, b.G) <= 1 && diff(a.B, b.B) <= 1 && diff(a.A, b.A) <= 1
-}
-
-func (e *Editor) recordCalloutColors(snap bool, alpha float32) {
-	m := &e.motion
-	clear(m.seen)
-	e.visibleDecRange(func(i int) {
-		d := e.indexedDecoration(i)
-		if d.kind != "callout" || d.id == "" {
-			return
-		}
-		m.seen[d.id] = true
-		target := e.page.Callouts[d.tone]
-		cur, ok := m.callouts[d.id]
-		if snap || !ok {
-			m.callouts[d.id] = calloutMotion{fill: target.Fill, border: target.Border, icon: target.Icon}
-			return
-		}
-		if alpha > 0 {
-			cur.fill = cur.fill.Mix(target.Fill, alpha)
-			cur.border = cur.border.Mix(target.Border, alpha)
-			cur.icon = cur.icon.Mix(target.Icon, alpha)
-		}
-		if colorClose(cur.fill, target.Fill) && colorClose(cur.border, target.Border) && colorClose(cur.icon, target.Icon) {
-			cur = calloutMotion{fill: target.Fill, border: target.Border, icon: target.Icon}
-		} else {
-			m.moving = true
-		}
-		m.callouts[d.id] = cur
-	})
-	for id := range m.callouts {
-		if !m.seen[id] {
-			delete(m.callouts, id)
-		}
-	}
 }
 
 func (e *Editor) recordTableRowAnchors(snap, revChanged bool, decay float32) {

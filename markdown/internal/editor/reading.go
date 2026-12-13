@@ -20,19 +20,18 @@ func (e *Editor) SetReadOnly(on bool) {
 	if e.contextOpen != nil {
 		e.contextOpen.Set(false)
 	}
-	e.slashOpen, e.linkOpen, e.menuOpen, e.ctxMenuOpen, e.colorOpen = false, false, false, false, false
+	e.slashOpen, e.linkOpen, e.menuOpen, e.ctxMenuOpen = false, false, false, false
 	e.closeLangPicker()
-	e.cellFillOpen, e.annotatePanel = false, false
-	e.selTurnOpen, e.selAlignOpen = false, false
+
 	e.find.replace = false
 	e.pairs = nil
 	e.dragID = ""
 	e.dragging = false
 	e.pressedCodeID = ""
 	e.resizing = nil
-	e.imageResize = imageResize{}
+
 	e.imageCaptionID = ""
-	e.closeHeader()
+
 	for m := range e.mounts {
 		m.applyOptions()
 	}

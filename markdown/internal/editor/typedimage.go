@@ -83,8 +83,8 @@ func (e *Editor) typedImageRuns(l document.Leaf, end int) (start int, runs []doc
 			return 0, nil
 		}
 	}
-	alt, width := parseMarkdownImageAlt(parser.PlainText(in[1:]))
-	img := document.InlineImage{URL: in[0].Dest, Alt: alt, Width: width}
+	alt := parser.PlainText(in[1:])
+	img := document.InlineImage{URL: in[0].Dest, Alt: alt}
 	runs = document.SliceRuns(l.Block.Runs, 0, a)
 	runs = append(runs, document.InlineImageRun(img, middle[0].Style))
 	return start, append(runs, document.SliceRuns(l.Block.Runs, z, l.End-l.Start)...)

@@ -5,50 +5,6 @@ import (
 	"testing"
 )
 
-func TestHeadingNumberingFormatMigration(t *testing.T) {
-	const blocks = `"blocks":[{"id":"h","kind":"heading","level":2,"runs":[{"text":"Section"}]}]`
-	for _, numbered := range []bool{false, true} {
-		field := ""
-		if numbered {
-			field = `"headingNumbering":true,`
-		}
-		doc, err := Decode(`{"format":"arcmd","version":11,` + field + blocks + `}`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if doc.Version != CurrentVersion || doc.HeadingNumbering != numbered {
-			t.Fatalf("v11 migration: version=%d numbering=%v", doc.Version, doc.HeadingNumbering)
-		}
-		encoded, err := doc.Encode()
-		if err != nil {
-			t.Fatal(err)
-		}
-		again, err := Decode(encoded)
-		if err != nil || !SameDocument(doc, again) {
-			t.Fatalf("migrated document failed to round-trip: %s, %v", encoded, err)
-		}
-	}
-	if _, err := Decode(`{"format":"arcmd","version":10,"headingNumbering":true,` + blocks + `}`); err == nil {
-		t.Fatal("accepted heading numbering in a document that predates it")
-	}
-}
-
-func TestBlockquoteFormatMigration(t *testing.T) {
-	const structured = `{"id":"q","kind":"blockquote","children":[{"id":"n","kind":"numbered"}]}`
-	doc, err := Decode(`{"format":"arcmd","version":12,"blocks":[{"id":"q","kind":"quote","runs":[{"text":"old"}]}]}`)
-	if err != nil || doc.Version != CurrentVersion || doc.PlainText() != "old" {
-		t.Fatalf("legacy quote failed to migrate: %v", err)
-	}
-	if _, err := Decode(`{"format":"arcmd","version":12,"blocks":[` + structured + `]}`); err == nil {
-		t.Fatal("accepted a structured quote in a document that predates it")
-	}
-	for _, b := range []string{`{"id":"q","kind":"blockquote"}`, `{"id":"q","kind":"blockquote","runs":[{"text":"lost"}],"children":[{"id":"p","kind":"paragraph"}]}`} {
-		if _, err := Decode(fmt.Sprintf(`{"format":"arcmd","version":%d,"blocks":[%s]}`, CurrentVersion, b)); err == nil {
-			t.Fatalf("accepted malformed quote %s", b)
-		}
-	}
-}
-
 func TestDecodeRejectsMalformedTableCells(t *testing.T) {
 	for version := 1; version <= CurrentVersion; version++ {
 		for _, cells := range []string{
@@ -59,7 +15,7 @@ func TestDecodeRejectsMalformedTableCells(t *testing.T) {
 			`{"id":"a","kind":"cell","colspan":9223372036854775807}`,
 		} {
 			t.Run(fmt.Sprintf("v%d/%s", version, cells), func(t *testing.T) {
-				text := fmt.Sprintf(`{"format":"arcmd","version":%d,"blocks":[{"id":"table","kind":"table","children":[{"id":"row","kind":"row","children":[%s]}]}]}`, version, cells)
+				text := fmt.Sprintf(`{"format":"folio","version":%d,"blocks":[{"id":"table","kind":"table","children":[{"id":"row","kind":"row","children":[%s]}]}]}`, version, cells)
 				if _, err := Decode(text); err == nil {
 					t.Fatal("accepted a malformed table")
 				}
@@ -69,8 +25,8 @@ func TestDecodeRejectsMalformedTableCells(t *testing.T) {
 }
 
 func FuzzDecode(f *testing.F) {
-	f.Add(`{"format":"arcmd","version":6,"blocks":[{"id":"p","kind":"paragraph"}]}`)
-	f.Add(`{"format":"arcmd","version":6,"blocks":[{"id":"t","kind":"table","children":[{"id":"r","kind":"row","children":[null]}]}]}`)
+	f.Add(`{"format":"folio","version":6,"blocks":[{"id":"p","kind":"paragraph"}]}`)
+	f.Add(`{"format":"folio","version":6,"blocks":[{"id":"t","kind":"table","children":[{"id":"r","kind":"row","children":[null]}]}]}`)
 	f.Fuzz(func(t *testing.T, text string) {
 		if len(text) > 1<<20 {
 			t.Skip("input exceeds the fuzz corpus size limit")

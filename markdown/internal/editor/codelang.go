@@ -56,7 +56,6 @@ var codeLanguages = []codeLanguageEntry{
 	{name: "toml", label: "TOML"},
 	{name: "markdown", label: "Markdown", aliases: []string{"md"}},
 	{name: "mermaid", label: "Mermaid", aliases: []string{"diagram", "流程图"}},
-	{name: "excalidraw", label: "Excalidraw", aliases: []string{"whiteboard", "白板"}},
 }
 
 // languageLabel names a fence language for people.
@@ -168,7 +167,7 @@ func (e *Editor) openLangPicker(id string, at ui.Rect) {
 	if e.ReadOnly || id == "" {
 		return
 	}
-	e.colorOpen = false
+
 	e.langOpen = true
 	e.langID = id
 	e.langAt = at

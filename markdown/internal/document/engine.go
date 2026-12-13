@@ -33,8 +33,8 @@ type Engine struct {
 	hiddenDoc            *Document
 	hiddenRevision       uint64
 	hidden               map[string]string
-	toggleFolds          map[string]bool // View overrides for authored toggle defaults, keyed by block ID.
-	textChange           TextChange
+	// View overrides for authored toggle defaults, keyed by block ID.
+	textChange TextChange
 	// OnChange schedules observers after a content or selection change.
 	OnChange           func()
 	OnBeforeChange     func()
@@ -112,110 +112,14 @@ func (e *Engine) Edit(change func()) {
 	e.notifyBeforeChange()
 	before := e.Capture()
 	change()
-	dropStrayColors(e.Doc.Blocks)
+	normalizeBlocks(e.Doc.Blocks)
+
 	if SameDocument(before.Doc, e.Doc) {
 		return
 	}
 	e.recordUndo(historyEntry{state: before})
 	e.version++
 	e.changed()
-}
-
-// dropStrayColors clears the color of blocks no longer callouts, as a
-// callout turned into another kind, so every edit leaves a valid document.
-func dropStrayColors(blocks []*Block) {
-	for _, b := range blocks {
-		if b.Kind != "image" {
-			b.ImageWidth = 0
-			b.ImageHeight = 0
-		}
-		if b.Kind != "numbered" {
-			b.Start = 0
-		}
-		if b.Kind != "footnote" {
-			b.NoteLabel = ""
-		}
-		if b.Kind != "callout" {
-			b.Color, b.Emoji = "", ""
-		}
-		if b.Background != "" && !AllowsBackground(b.Kind) {
-			b.Background = ""
-		}
-		if !canHoldFold(b) {
-			b.Folded = false
-		}
-		if b.Kind == "table" {
-			normalizeSpans(b)
-		}
-		if len(b.Comments) > 0 && (len(b.Children) > 0 || b.Kind == "code" || b.Kind == "raw" || b.Kind == "math" || b.Kind == "rule" || b.Kind == "image") {
-			b.Comments = nil
-		}
-		if len(b.Children) > 0 || !AllowsInlineComments(b.Kind) {
-			hasInlineImg := false
-			for _, r := range b.Runs {
-				if !r.Image.IsZero() {
-					hasInlineImg = true
-					break
-				}
-			}
-			if hasInlineImg {
-				cleaned := make([]Run, 0, len(b.Runs))
-				for _, r := range b.Runs {
-					if !r.Image.IsZero() {
-						if r.Image.Alt != "" {
-							cleaned = append(cleaned, Run{Text: r.Image.Alt, Style: r.Style})
-						}
-						continue
-					}
-					cleaned = append(cleaned, r)
-				}
-				b.Runs = Compact(cleaned)
-			}
-		}
-		dropStrayColors(b.Children)
-	}
-}
-
-// SetColor colors the callout id, or the callout holding the caret when id
-// is empty; it does nothing to other blocks or with an unknown color.
-func (e *Engine) SetColor(id, color string) {
-	if !validCalloutColor(color) {
-		return
-	}
-	if id == "" {
-		id = e.LeafAt(e.Caret).Block.ID
-	}
-	e.Edit(func() {
-		if parent, index := e.find(id); parent != nil && (*parent)[index].Kind == "callout" {
-			(*parent)[index].Color = color
-		}
-	})
-}
-
-// SetBlockBackground fills the text block id (or the caret's block when id is
-// empty) with a color from TextHighlights, or clears it when background is "".
-// Table cells use SetCellBackground instead.
-func (e *Engine) SetBlockBackground(id, background string) {
-	if background != "" && !oneOf(background, TextHighlights) {
-		return
-	}
-	if id == "" {
-		id = e.LeafAt(e.Caret).Block.ID
-	}
-	e.Edit(func() {
-		if parent, index := e.find(id); parent != nil && AllowsBlockBackground((*parent)[index].Kind) {
-			(*parent)[index].Background = background
-		}
-	})
-}
-
-// SetEmoji gives callout id an emoji icon; "" goes back to its color's.
-func (e *Engine) SetEmoji(id, emoji string) {
-	e.Edit(func() {
-		if parent, index := e.find(id); parent != nil && (*parent)[index].Kind == "callout" && len(emoji) <= 32 {
-			(*parent)[index].Emoji = emoji
-		}
-	})
 }
 
 // SetLanguage sets the fence language of code block id, as one undo step.
@@ -278,32 +182,18 @@ func styleAtRange(runs []Run, start, a, z int) Style {
 
 func intersectStyle(a, b Style) Style {
 	out := Style{
-		NoMath:    a.NoMath && b.NoMath,
-		Bold:      a.Bold && b.Bold,
-		Italic:    a.Italic && b.Italic,
-		Underline: a.Underline && b.Underline,
-		Strike:    a.Strike && b.Strike,
-		Code:      a.Code && b.Code,
-		Kbd:       a.Kbd && b.Kbd,
+		NoMath: a.NoMath && b.NoMath,
+		Bold:   a.Bold && b.Bold,
+		Italic: a.Italic && b.Italic,
+
+		Strike: a.Strike && b.Strike,
+		Code:   a.Code && b.Code,
 	}
-	if a.Script == b.Script {
-		out.Script = a.Script
-	}
+
 	if a.Link == b.Link {
 		out.Link = a.Link
 	}
-	if a.Color == b.Color {
-		out.Color = a.Color
-	}
-	if a.Highlight == b.Highlight {
-		out.Highlight = a.Highlight
-	}
-	if a.Annotation == b.Annotation {
-		out.Annotation = a.Annotation
-		if a.AnnotationColor == b.AnnotationColor {
-			out.AnnotationColor = a.AnnotationColor
-		}
-	}
+
 	return out
 }
 
@@ -434,10 +324,10 @@ func (e *Engine) replace(a, z int, text string) {
 			return
 		}
 	} else {
-		if first.Block != last.Block && a == first.Start && (isRule(first.Block) || isMedia(first.Block) || isWhiteboardBlockLang(first.Block)) {
+		if first.Block != last.Block && a == first.Start && (isRule(first.Block) || isMedia(first.Block)) {
 			// A rule or attachment selected whole goes with the selection
 			// rather than taking the text after it.
-			first.Block.Kind, first.Block.URL, first.Block.Language, first.Block.ImageWidth, first.Block.ImageHeight = "paragraph", "", "", 0, 0
+
 		}
 		first.Block.Runs = runs
 		first.Block.Comments = mergedComments
@@ -462,9 +352,7 @@ func (e *Engine) replace(a, z int, text string) {
 			blocks := make([]*Block, 0, len(split))
 			for i, lineRuns := range split {
 				block := first.Block.Clone()
-				if i == 0 && first.Block.Kind == "toggle" {
-					e.setToggleFolded(block, false)
-				}
+
 				if i > 0 || runsHasText(lineRuns) || slices.ContainsFunc(lineRuns, Run.IsImage) {
 					block.RawSpacer = false
 				}
@@ -473,12 +361,7 @@ func (e *Engine) replace(a, z int, text string) {
 					block.Checked = false
 					block.Start = 0
 					block.Folded = false
-					if first.Block.Kind == "toggle" {
-						block.Indent = min(12, first.Block.Indent+1)
-					}
-					if first.Block.Kind == "heading" || !runsHasText(lineRuns) {
-						block.Background = ""
-					}
+
 					if block.Kind != "bullet" && block.Kind != "numbered" && block.Kind != "task" && block.Kind != "quote" {
 						block.Kind, block.Level = "paragraph", 0
 					}
@@ -525,9 +408,9 @@ func (e *Engine) applyTypingAfterReplace(text string, style Style, splitBlocks b
 }
 
 func exitCapsuleStyle(s Style) Style {
-	s.Kbd = false
+
 	s.Code = false
-	s.Script = ""
+
 	s.Link = ""
 	return s
 }
@@ -645,7 +528,7 @@ func (e *Engine) autoformat(inserted string) {
 		return
 	}
 	for _, r := range SliceRuns(b.Runs, 0, prefixUnits) {
-		if r.Style.Code || r.Style.Kbd || r.Style.Link != "" || !r.Image.IsZero() {
+		if r.Style.Code || r.Style.Link != "" || !r.Image.IsZero() {
 			return
 		}
 	}
@@ -769,7 +652,7 @@ func (e *Engine) Enter(soft bool) {
 			return
 		}
 	}
-	if (leaf.Block.Kind == "image" || isWhiteboardBlockLang(leaf.Block)) && leaf.Parent != nil {
+	if (leaf.Block.Kind == "image") && leaf.Parent != nil {
 		e.Edit(func() {
 			next := NewBlock("paragraph", "")
 			next.Indent = leaf.Block.Indent
@@ -778,7 +661,7 @@ func (e *Engine) Enter(soft bool) {
 		})
 		return
 	}
-	if !soft && e.Anchor == e.Caret && leaf.Block.Text() == "" && (leaf.Block.Kind == "bullet" || leaf.Block.Kind == "numbered" || leaf.Block.Kind == "task" || leaf.Block.Kind == "quote" || leaf.Block.Kind == "toggle") {
+	if !soft && e.Anchor == e.Caret && leaf.Block.Text() == "" && (leaf.Block.Kind == "bullet" || leaf.Block.Kind == "numbered" || leaf.Block.Kind == "task" || leaf.Block.Kind == "quote") {
 		if (leaf.Block.Kind == "bullet" || leaf.Block.Kind == "numbered" || leaf.Block.Kind == "task") && leaf.Block.Indent > 0 {
 			e.Indent(-1)
 			return
@@ -786,10 +669,7 @@ func (e *Engine) Enter(soft bool) {
 		e.SetKind("paragraph", 0)
 		return
 	}
-	if b := leaf.Block; b.Kind == "toggle" && e.Anchor == e.Caret && e.Caret == leaf.End && leaf.Owner == b.ID {
-		e.enterToggle(b)
-		return
-	}
+
 	// Inserting a sibling keeps the heading's text, marks and bookmark ID together.
 	if leaf.Block.Kind == "heading" && e.Anchor == e.Caret && e.Caret == leaf.Start && leaf.Start < leaf.End {
 		e.Edit(func() {
@@ -811,14 +691,14 @@ func (e *Engine) Enter(soft bool) {
 		leaf.Parent == &e.Doc.Blocks && leaf.Index == 0 && len(*leaf.Parent) == 2 {
 		if next := (*leaf.Parent)[1]; next.Kind == "paragraph" && !next.RawSpacer && next.Text() == "" &&
 			!slices.ContainsFunc(next.Runs, Run.IsImage) && len(next.Comments) == 0 &&
-			next.Indent == 0 && next.Align == "" && next.Background == "" && len(next.Children) == 0 {
+			next.Indent == 0 && next.Align == "" && len(next.Children) == 0 {
 			e.FocusBlock(next.ID)
 			return
 		}
 	}
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	first := e.LeafAt(a)
-	if first.Block.Kind == "code" && e.LeafAt(z).Block.ID == first.Block.ID && !isWhiteboardBlockLang(first.Block) {
+	if first.Block.Kind == "code" && e.LeafAt(z).Block.ID == first.Block.ID {
 		text := first.Block.Text()
 		ba := ByteOffset(text, a-first.Start)
 		bz := ByteOffset(text, z-first.Start)
@@ -853,48 +733,6 @@ func enclosingQuote(owner *Block, children *[]*Block) *Block {
 	return nil
 }
 
-// OpenToggle gives the toggle id an empty line of content, indented under
-// it, unless it has content already, keeping the caret in its title.
-func (e *Engine) OpenToggle(id string) {
-	parent, index := e.find(id)
-	if e.ReadOnly || parent == nil || (*parent)[index].Kind != "toggle" {
-		return
-	}
-	b := (*parent)[index]
-	if index+1 < len(*parent) && (*parent)[index+1].Indent > b.Indent {
-		if e.IsFolded(b) {
-			e.setFolded(b, false)
-		}
-		return
-	}
-	e.Edit(func() {
-		e.setToggleFolded(b, false)
-		inner := NewBlock("paragraph", "")
-		inner.Indent = min(12, b.Indent+1)
-		*parent = append(append(append([]*Block(nil), (*parent)[:index+1]...), inner), (*parent)[index+1:]...)
-	})
-}
-
-// enterToggle starts a line after the end of toggle b, as Notion's: inside
-// it, indented, when it is open; after what it hides when it is folded.
-func (e *Engine) enterToggle(b *Block) {
-	e.Edit(func() {
-		parent, index := e.find(b.ID)
-		if parent == nil {
-			return
-		}
-		next := NewBlock("paragraph", "")
-		next.Indent = min(12, b.Indent+1)
-		at := index + 1
-		if e.IsFolded(b) {
-			next.Indent = b.Indent
-			at += foldReach(*parent, index)
-		}
-		*parent = append(append(append([]*Block(nil), (*parent)[:at]...), next), (*parent)[at:]...)
-		e.FocusBlock(next.ID)
-	})
-}
-
 func clearRawSpacers(blocks []*Block) {
 	for _, b := range blocks {
 		if b == nil {
@@ -910,6 +748,7 @@ func (e *Engine) Fragment() *Document {
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	if a == 0 && z == Len(e.Doc.PlainText()) {
 		out := e.Doc.Clone()
+		normalizeBlocks(out.Blocks)
 		clearRawSpacers(out.Blocks)
 		return out
 	}
@@ -952,13 +791,14 @@ func (e *Engine) Fragment() *Document {
 		b.RawSpacer = false
 		if b.Kind == "cell" || a > leaf.Start || z < leaf.End {
 			b.Kind = "paragraph"
-			b.Level, b.NoteLabel, b.ImageWidth, b.ImageHeight, b.URL = 0, "", 0, 0, ""
-			b.Background, b.ColSpan, b.RowSpan = "", 0, 0
-			b.Align, b.Indent, b.Checked, b.Language, b.MapList = "", 0, false, "", nil
+
+			b.Level, b.NoteLabel, b.URL, b.ColSpan, b.RowSpan = 0, "", "", 0, 0
+			b.Align, b.Indent, b.Checked, b.Language = "", 0, false, ""
 		}
 		out.Blocks = append(out.Blocks, b)
 	}
-	dropStrayColors(out.Blocks)
+
+	normalizeBlocks(out.Blocks)
 	clearRawSpacers(out.Blocks)
 	if len(out.Blocks) == 0 {
 		out.Blocks = []*Block{NewBlock("paragraph", "")}
@@ -992,9 +832,7 @@ func (e *Engine) Paste(fragment *Document) {
 				if replaceWhole && insert.Align != "" && target.Block.Kind == "paragraph" {
 					target.Block.Align = insert.Align
 				}
-				if replaceWhole && insert.Background != "" && target.Block.Kind == "paragraph" {
-					target.Block.Background = insert.Background
-				}
+
 				if len(insert.Comments) > 0 {
 					midC := SliceComments(insert.Comments, start-a, end-a)
 					if len(midC) > 0 {
@@ -1021,19 +859,12 @@ func (e *Engine) Paste(fragment *Document) {
 		} else if len(suffix) > 0 {
 			suffixComments = SliceComments(leaf.Block.Comments, split, leaf.End-leaf.Start)
 		}
-		inToggleHeader := leaf.Block.Kind == "toggle"
 		targetIndent := leaf.Block.Indent
-		if inToggleHeader {
-			targetIndent = min(12, leaf.Block.Indent+1)
-		}
 		var blocks []*Block
-		if inToggleHeader || len(prefix) > 0 {
+		if len(prefix) > 0 {
 			b := leaf.Block.Clone()
 			b.Runs = prefix
 			b.Comments = prefixComments
-			if inToggleHeader {
-				e.setToggleFolded(b, false)
-			}
 			blocks = append(blocks, b)
 		}
 		minIndent := 0
@@ -1084,14 +915,7 @@ func (e *Engine) Paste(fragment *Document) {
 
 func (e *Engine) setBlockKind(b *Block, kind string, level int) {
 	if b.Kind != kind {
-		switch {
-		case kind == "toggle":
-			// Start closed on disk but open for editing.
-			b.Folded = true
-			e.setToggleFolded(b, false)
-		case b.Kind == "toggle":
-			b.Folded = false
-		}
+		b.Folded = false
 	}
 	b.Kind, b.Level = kind, level
 }
@@ -1126,12 +950,8 @@ func (e *Engine) Toggle(mark string) {
 			return &s.Bold
 		case "italic":
 			return &s.Italic
-		case "underline":
-			return &s.Underline
 		case "strike":
 			return &s.Strike
-		case "kbd":
-			return &s.Kbd
 		default:
 			return &s.Code
 		}
@@ -1139,14 +959,6 @@ func (e *Engine) Toggle(mark string) {
 	on := !*get(&style)
 	apply := func(s *Style) {
 		*get(s) = on
-		if on {
-			switch mark {
-			case "kbd":
-				s.Code = false
-			case "code":
-				s.Kbd = false
-			}
-		}
 	}
 	if e.Anchor == e.Caret {
 		apply(&style)
@@ -1154,51 +966,6 @@ func (e *Engine) Toggle(mark string) {
 		return
 	}
 	e.applyFormat(apply)
-}
-
-// SetTextColor colors the selection's text, or what is typed next at a
-// collapsed caret: color and highlight replace the current ones unless
-// nil; "" clears one.
-func (e *Engine) SetTextColor(color, highlight *string) {
-	if e.ReadOnly {
-		return
-	}
-	change := func(s *Style) {
-		if color != nil {
-			s.Color = *color
-		}
-		if highlight != nil {
-			s.Highlight = *highlight
-		}
-	}
-	if e.Anchor == e.Caret {
-		style := e.CurrentStyle()
-		change(&style)
-		e.Typing, e.Explicit = style, true
-		return
-	}
-	e.applyFormat(change)
-}
-
-// SetAnnotation draws a hand-drawn mark on the selection, or on what is
-// typed next at a collapsed caret: variant is one of Annotations, or ""
-// to take the mark away; color one of TextColors, or "" for the variant's
-// own.
-func (e *Engine) SetAnnotation(variant, color string) {
-	if e.ReadOnly {
-		return
-	}
-	if variant == "" {
-		color = ""
-	}
-	change := func(s *Style) { s.Annotation, s.AnnotationColor = variant, color }
-	if e.Anchor == e.Caret {
-		style := e.CurrentStyle()
-		change(&style)
-		e.Typing, e.Explicit = style, true
-		return
-	}
-	e.applyFormat(change)
 }
 
 func (e *Engine) SetLink(url string) {
@@ -1316,19 +1083,6 @@ func (e *Engine) Insert(block *Block) {
 				block.Indent = owner.Indent
 			}
 			(*parent)[index] = block
-		} else if owner.Kind == "toggle" {
-			if e.IsFolded(owner) {
-				if owner.Indent > 0 && block.Indent == 0 {
-					block.Indent = owner.Indent
-				}
-				index += 1 + foldReach(*parent, index)
-			} else {
-				if block.Indent == 0 {
-					block.Indent = min(12, owner.Indent+1)
-				}
-				index++
-			}
-			*parent = append(append(append([]*Block(nil), (*parent)[:index]...), block), (*parent)[index:]...)
 		} else {
 			if owner.Indent > 0 && block.Indent == 0 {
 				block.Indent = owner.Indent
@@ -1374,7 +1128,7 @@ func (e *Engine) RemoveBlock(id string, backward bool) {
 		}
 		if parent != &e.Doc.Blocks {
 			switch (*parent)[index].Kind {
-			case "row", "cell", "column":
+			case "row", "cell":
 				return
 			}
 		}
@@ -1494,24 +1248,12 @@ func (e *Engine) ContinueListNumbering(id string) {
 	})
 }
 
-func (e *Engine) Align(align string) {
-	e.Edit(func() { e.LeafAt(e.Caret).Block.Align = align })
-}
-
-func isWhiteboardBlockLang(b *Block) bool {
-	if b.Kind != "code" {
-		return false
-	}
-	lang := strings.TrimSpace(b.Language)
-	return strings.EqualFold(lang, "excalidraw") || strings.EqualFold(lang, "whiteboard")
-}
-
 func (e *Engine) Indent(delta int) {
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	e.Edit(func() {
 		if a == z {
 			b := e.LeafAt(a).Block
-			if b.Kind != "cell" {
+			if isListKind(b.Kind) {
 				b.Indent = max(0, min(12, b.Indent+delta))
 			}
 			return
@@ -1524,7 +1266,7 @@ func (e *Engine) Indent(delta int) {
 			if leaf.Start == z && leaf.Start > a {
 				continue
 			}
-			if leaf.Block.Kind == "cell" || seen[leaf.Block.ID] {
+			if !isListKind(leaf.Block.Kind) || seen[leaf.Block.ID] {
 				continue
 			}
 			seen[leaf.Block.ID] = true
@@ -1543,7 +1285,7 @@ func (e *Engine) IndentCode(remove bool) bool {
 	}
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	leaf := e.LeafAt(a)
-	if (leaf.Block.Kind != "code" && leaf.Block.Kind != "raw") || e.LeafAt(z).Block.ID != leaf.Block.ID || isWhiteboardBlockLang(leaf.Block) {
+	if (leaf.Block.Kind != "code" && leaf.Block.Kind != "raw") || e.LeafAt(z).Block.ID != leaf.Block.ID {
 		return false
 	}
 	text := leaf.Block.Text()
@@ -1748,4 +1490,46 @@ func (e *Engine) SetWidths(id string, widths []float32) {
 			(*parent)[index].Widths = append([]float32(nil), widths...)
 		}
 	})
+}
+func normalizeBlocks(blocks []*Block) {
+	for _, b := range blocks {
+		if b.Kind != "numbered" {
+			b.Start = 0
+		}
+		if b.Kind != "footnote" {
+			b.NoteLabel = ""
+		}
+		if !canHoldFold(b) {
+			b.Folded = false
+		}
+		if b.Kind == "table" {
+			normalizeSpans(b)
+		}
+		if len(b.Comments) > 0 && (len(b.Children) > 0 || b.Kind == "code" || b.Kind == "raw" || b.Kind == "math" || b.Kind == "rule" || b.Kind == "image") {
+			b.Comments = nil
+		}
+		if len(b.Children) > 0 || !AllowsInlineComments(b.Kind) {
+			hasInlineImg := false
+			for _, r := range b.Runs {
+				if !r.Image.IsZero() {
+					hasInlineImg = true
+					break
+				}
+			}
+			if hasInlineImg {
+				cleaned := make([]Run, 0, len(b.Runs))
+				for _, r := range b.Runs {
+					if !r.Image.IsZero() {
+						if r.Image.Alt != "" {
+							cleaned = append(cleaned, Run{Text: r.Image.Alt, Style: r.Style})
+						}
+						continue
+					}
+					cleaned = append(cleaned, r)
+				}
+				b.Runs = Compact(cleaned)
+			}
+		}
+		normalizeBlocks(b.Children)
+	}
 }

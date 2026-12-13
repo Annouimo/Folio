@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Annouimo/Folio/markdown/internal/document"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -178,51 +177,6 @@ func TestWindowResizeBatchesPreserveTableAnchor(t *testing.T) {
 	tt.Frame()
 	if height != e.height || !bytes.Equal(pixels, tt.Image().Pix) {
 		t.Fatal("batched table geometry differs from complete layout")
-	}
-}
-
-func TestShapeCacheRetainsExactImmutableInputs(t *testing.T) {
-	e, tt := newTester("Text to wrap and style.\n\n- [ ] Task")
-	b := e.Doc.Blocks[0]
-	for _, change := range []func(){
-		func() { b.Runs[0].Text = "Same length new words." },
-		func() { b.Runs[0].Style.Bold = true },
-		func() { b.Runs[0].Style.Highlight = "yellow" },
-		func() { b.Runs[0].Style.Link = "https://example.com" },
-		func() { b.Align = "center" },
-		func() { b = e.Doc.Blocks[1]; b.Checked = true },
-	} {
-		old := map[string]*textLayout{}
-		for id, cached := range e.cache {
-			old[id] = cached.layout
-		}
-		change()
-		// Direct model changes must also invalidate the cache when a full
-		// layout is requested; no revision-only shortcut can hide them.
-		e.ready = false
-		e.invalidate()
-		tt.Frame()
-		cached := e.cache[b.ID]
-		if cached.layout == old[b.ID] {
-			t.Fatal("changed text/style reused stale shaping")
-		}
-		if len(cached.runs) > 0 && &cached.runs[0] == &b.Runs[0] {
-			t.Fatal("cached runs alias mutable document runs")
-		}
-		pixels := bytes.Clone(tt.Image().Pix)
-		e.ready = false
-		clear(e.cache)
-		e.invalidate()
-		tt.Frame()
-		if !bytes.Equal(pixels, tt.Image().Pix) {
-			t.Fatal("cached inputs disagree with fresh shaping")
-		}
-	}
-	// The snapshot must include all style fields, including annotations.
-	before := e.cache[b.ID].runs[0]
-	b.Runs[0].Style = document.Style{Annotation: "wavy", AnnotationColor: "red"}
-	if e.cache[b.ID].runs[0] != before {
-		t.Fatal("model mutation changed the cached style snapshot")
 	}
 }
 

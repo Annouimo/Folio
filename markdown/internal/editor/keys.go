@@ -20,7 +20,6 @@ type Combo struct {
 var defaultBindings = map[string]Combo{
 	"bold":           {ui.Cmd, ui.KeyB},
 	"italic":         {ui.Cmd, ui.KeyI},
-	"underline":      {ui.Cmd, ui.KeyU},
 	"strike":         {ui.Cmd | ui.Shift, ui.KeyX},
 	"code":           {ui.Cmd, ui.KeyE},
 	"clear-format":   {ui.Cmd | ui.Shift, ui.KeyBackslash},

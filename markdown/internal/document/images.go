@@ -37,27 +37,6 @@ func (e *Engine) inlineImageRunAt(at int) (string, int, Run, bool) {
 	return "", -1, Run{}, false
 }
 
-// SetBlockAlign updates the alignment of block id ("", "left", "center", or
-// "right") in a single undoable edit without moving the selection.
-func (e *Engine) SetBlockAlign(id, align string) bool {
-	if e.ReadOnly {
-		return false
-	}
-	if align != "" && align != "left" && align != "center" && align != "right" {
-		return false
-	}
-	parent, index := e.find(id)
-	if parent == nil || (*parent)[index].Align == align {
-		return false
-	}
-	e.Edit(func() {
-		if p, i := e.find(id); p != nil {
-			(*p)[i].Align = align
-		}
-	})
-	return true
-}
-
 // SetInlineImageAlt updates the alt text of the inline image run at UTF-16
 // document offset at without changing its placeholder, URL, dimensions, or link.
 func (e *Engine) SetInlineImageAlt(at int, alt string) bool {
@@ -95,25 +74,6 @@ func (e *Engine) ReplaceInlineImage(at int, expectedURL, nextURL string) bool {
 	return true
 }
 
-// SetInlineImageSize updates the preferred DIP dimensions of the inline image
-// run at UTF-16 document offset at in a single undoable edit.
-func (e *Engine) SetInlineImageSize(at int, width, height float32) bool {
-	if e.ReadOnly || !(width >= 0 && width <= 10000) || !(height >= 0 && height <= 10000) {
-		return false
-	}
-	blockID, found, r, ok := e.inlineImageRunAt(at)
-	if !ok || (r.Image.Width == width && r.Image.Height == height) {
-		return false
-	}
-	e.Edit(func() {
-		if l, ok := e.LeafByID(blockID); ok && found < len(l.Block.Runs) && l.Block.Runs[found].IsImage() {
-			l.Block.Runs[found].Image.Width = width
-			l.Block.Runs[found].Image.Height = height
-		}
-	})
-	return true
-}
-
 // DeleteInlineImage removes the inline image placeholder at UTF-16 document
 // offset at as a single undoable edit.
 func (e *Engine) DeleteInlineImage(at int) bool {
@@ -129,9 +89,7 @@ func (e *Engine) DeleteInlineImage(at int) bool {
 
 // MapImages changes image and cover URLs without touching text or selection.
 func (d *Document) MapImages(change func(string) string) {
-	if d.Cover != "" {
-		d.Cover = change(d.Cover)
-	}
+
 	var walk func([]*Block)
 	walk = func(blocks []*Block) {
 		for _, b := range blocks {

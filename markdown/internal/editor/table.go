@@ -787,71 +787,6 @@ func (e *Editor) caretCell() (*document.Block, bool) {
 	return leaf.Block, cols > 1 || rows > 1
 }
 
-// cellFillButton opens the cell background panel.
-func (e *Editor) cellFillButton() {
-	b := ui.ButtonBase().Key("table:fill").Style(style.Width(24), style.Height(24)).Style(style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(i18n.T("单元格背景颜色")).Tooltip(i18n.T("单元格背景颜色")).KeepFocus()
-	b.Style(style.Hover(style.Background(e.page.Hover)))
-	if e.cellFillOpen {
-		b.Style(style.Background(e.page.Hover))
-	}
-	b.Children(func() {
-		ui.Icon(iconPaintBucket).Style(style.FontSize(18), style.TextColor(e.page.CodeText))
-	})
-	b.OnClick(func() {
-		e.cellFillOpen, e.cellFillOpened = !e.cellFillOpen, true
-		e.invalidate()
-	})
-}
-
-// cellFillPanel picks the background of the cells of r in table id.
-func (e *Editor) cellFillPanel(x, y float32, id string, r document.CellRange, current string) {
-	if !e.cellFillOpen {
-		return
-	}
-
-	pg := e.page
-	panel := ui.Column().Key("cell-fill-panel").Style(style.Position(style.Absolute), style.Left(max(8, x)), style.Top(y), style.Width(230), style.Padding(4, 10, 12, 10))
-	e.popover(panel).Children(func() {
-		ui.Text(i18n.T("单元格背景颜色")).Style(style.FontSize(12), style.TextColor(style.Palette.Text), style.Margin(7, 0, 4, 0))
-		names := append([]string{""}, document.TextHighlights...)
-		ui.Column().Style(style.Gap(4)).Children(func() {
-			for row := 0; row < len(names); row += 8 {
-				ui.Row().Key(row).Style(style.Justify(style.SpaceBetween)).Children(func() {
-					for _, name := range names[row:min(row+8, len(names))] {
-						label := i18n.T("无背景颜色")
-						if name != "" {
-							label = i18n.T("单元格背景：") + ColorName(name, true)
-						}
-						s := ui.ButtonBase().Key("cf:"+name).Style(style.Width(26), style.Height(26)).Style(style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label).Tooltip(label).KeepFocus()
-						if current == name {
-							s.Style(style.BorderWidth(2), style.BorderColor(pg.CodeHover))
-						} else {
-							s.Style(style.Hover(style.Background(pg.Hover)))
-						}
-						s.Children(func() {
-							box := ui.Box().Style(style.Width(22), style.Height(22)).Style(style.Radius(2), style.BorderWidth(1), style.BorderColor(pg.Hover))
-							if name == "" {
-								box.Style(style.Background(style.Palette.Background)).Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-									ui.Icon(iconSlash).Style(style.FontSize(20), style.TextColor(pg.Placeholder))
-								})
-							} else {
-								box.Style(style.Background(pg.CellFills[name]))
-							}
-						})
-						s.OnClick(func() {
-							e.Engine.SetCellBackground(id, r, name)
-							e.cellFillOpen = false
-							e.Focus()
-						})
-					}
-				})
-			}
-		})
-	})
-	panel.OnPressOutside(func() { e.cellFillOpen = false; e.invalidate() })
-	e.cellFillOpened = false
-}
-
 // tableToolbar floats over a selected row or column (insert before,
 // insert after, background, delete) or over cells selected across (merge,
 // split, background).
@@ -863,14 +798,13 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 	}
 	d, ok := e.selectedLine()
 	if !ok {
-		e.tableDanger, e.cellFillOpen = false, false
+		e.tableDanger = false
 		return
 	}
 	sel := e.tableSel
 	x, y := d.rect.X, d.rect.Y-tableBarGap-tableBar-46
 	before, after, remove := i18n.T("在左侧插入列"), i18n.T("在右侧插入列"), i18n.T("删除列")
 	beforeIcon, afterIcon := iconInsertLeft, iconInsertRight
-	lines := document.CellRange{Row0: 0, Col0: sel.index, Row1: len(d.rows) - 2, Col1: sel.index}
 	if !sel.rows {
 		x, y = d.cols[sel.index], d.rect.Y-tableBarGap-tableBar-46
 	}
@@ -878,7 +812,6 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 		x, y = d.rect.X, d.rows[sel.index]-46
 		before, after, remove = i18n.T("在上方插入行"), i18n.T("在下方插入行"), i18n.T("删除行")
 		beforeIcon, afterIcon = iconInsertAbove, iconInsertBelow
-		lines = document.CellRange{Row0: sel.index, Col0: 0, Row1: sel.index, Col1: len(d.cols) - 2}
 	}
 	themedOverlay(func() {
 		bar := ui.Row().Key("table-toolbar").Style(style.Position(style.Absolute), style.Left(bounds.X+x), style.Top(bounds.Y+y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
@@ -896,7 +829,6 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 			markButton(e.page, "table:after", afterIcon, after, false).OnClick(func() {
 				insert(sel.index + 1)
 			})
-			e.cellFillButton()
 			if !sel.rows && e.Doc.CanSortTable(sel.id) {
 				// A column sorts the rows below the header by it.
 				for _, s := range []struct {
@@ -927,7 +859,6 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 				e.deleteTableLine()
 			})
 		})
-		e.cellFillPanel(bounds.X+x, bounds.Y+y+44, sel.id, lines, "")
 	})
 }
 
@@ -955,7 +886,6 @@ func (e *Editor) cellToolbar(bounds ui.Rect, id string, r document.CellRange) {
 		return r.Row1-r.Row0+1 == rows && r.Col1-r.Col0+1 == cols
 	}()
 	x, y := d.cols[r.Col0], d.rows[r.Row0]-46
-	current := table.Children[r.Row0].Children[r.Col0].Background
 	themedOverlay(func() {
 		bar := ui.Row().Key("cell-toolbar").Style(style.Position(style.Absolute), style.Left(bounds.X+x), style.Top(bounds.Y+y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
 		e.popover(bar).Children(func() {
@@ -981,9 +911,7 @@ func (e *Editor) cellToolbar(bounds ui.Rect, id string, r document.CellRange) {
 					e.Focus()
 				})
 			}
-			e.cellFillButton()
 		})
-		e.cellFillPanel(bounds.X+x, bounds.Y+y+44, id, r, current)
 	})
 }
 

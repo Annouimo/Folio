@@ -67,6 +67,6 @@ func (e *Editor) clickSourcePreview(ev canvasinput.Event, at int) bool {
 	e.RequestFocus, e.reveal = true, open
 	e.dragging, e.vertical = false, false
 	e.outlineState.jump = outlineJump{}
-	e.markPop = markPopover{}
+
 	return true
 }

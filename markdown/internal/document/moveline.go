@@ -16,7 +16,7 @@ type pathStep struct {
 // (delta < 0) or down (delta > 0) as one undo step, preserving the caret and
 // selection offsets relative to the moved content.
 //
-// Inside an unfolded, non-whiteboard multi-line verbatim block (code, math, or
+// Inside an unfolded, multi-line verbatim block (code, math, or
 // raw), it moves the selected physical lines within the block. Inside a table,
 // it moves body row(s) without displacing the header row or splitting
 // vertically merged cells. Otherwise, it moves the selected block(s) within
@@ -51,7 +51,7 @@ func (e *Engine) moveLines(delta int, allowIntraBlock bool) bool {
 	// block, move physical '\n'-delimited lines inside that block.
 	if allowIntraBlock && firstLeaf.Block.ID == lastLeaf.Block.ID {
 		b := firstLeaf.Block
-		if isVerbatim(b) && !isWhiteboardBlockLang(b) && !b.Folded && strings.ContainsRune(b.Text(), '\n') {
+		if isVerbatim(b) && !b.Folded && strings.ContainsRune(b.Text(), '\n') {
 			return e.moveVerbatimLines(firstLeaf, lo, hi, reversed, dir)
 		}
 	}
@@ -81,7 +81,7 @@ func (e *Engine) moveLines(delta int, allowIntraBlock bool) bool {
 		depth++
 	}
 	stepA, stepB := pathA[depth], pathB[depth]
-	for stepA.owner != nil && (stepA.owner.Kind == "row" || stepA.owner.Kind == "columns") {
+	for stepA.owner != nil && (stepA.owner.Kind == "row") {
 		if depth == 0 {
 			return false
 		}

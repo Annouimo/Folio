@@ -5,35 +5,6 @@ import (
 	"strings"
 )
 
-// SetScript toggles one mutually exclusive baseline style.
-func (e *Engine) SetScript(script string) {
-	if e.ReadOnly || script != "" && script != "sup" && script != "sub" {
-		return
-	}
-	if e.CurrentStyle().Script == script {
-		script = ""
-	}
-	if e.Anchor == e.Caret {
-		s := e.CurrentStyle()
-		s.Script = script
-		e.Typing, e.Explicit = s, true
-		return
-	}
-	e.applyFormat(func(s *Style) { s.Script = script })
-}
-
-func (e *Engine) SetImageWidth(id string, width float32) {
-	if e.ReadOnly || !(width >= 0 && width <= 10000) {
-		return
-	}
-	e.Edit(func() {
-		if p, i := e.find(id); p != nil && (*p)[i].Kind == "image" {
-			(*p)[i].ImageWidth = width
-			(*p)[i].ImageHeight = 0
-		}
-	})
-}
-
 // InsertFootnote creates a unique definition and reference in one undo step.
 func (e *Engine) InsertFootnote() {
 	e.Edit(func() {
@@ -102,7 +73,7 @@ func (e *Engine) pastedNotes(fragment *Document) *Document {
 		if isVerbatim(b) || b.Kind == "image" {
 			continue
 		}
-		MapBlockRunText(b, func(r Run) bool { return !r.Style.Code && !r.Style.Kbd }, replace.Replace)
+		MapBlockRunText(b, func(r Run) bool { return !r.Style.Code }, replace.Replace)
 	}
 	return out
 }

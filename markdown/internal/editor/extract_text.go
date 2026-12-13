@@ -352,14 +352,7 @@ func stripFrontmatterForSearch(source string) (body, icon string) {
 			}
 			return body, icon
 		}
-		if icon == "" && len(line) > 0 && line[0] != ' ' && line[0] != '\t' {
-			if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "icon" {
-				val := unquoteYAMLScalar(strings.TrimSpace(v))
-				if val != "" && len(val) <= 32 && !strings.ContainsAny(val, "\n\r") {
-					icon = val
-				}
-			}
-		}
+
 		pos = nextPos
 	}
 	return source, ""
@@ -611,7 +604,7 @@ func cleanInlineMarkdown(b *strings.Builder, s string, lineSpans *[][2]int) {
 			i += 2
 			continue
 		}
-		// Keep [[wikilinks]] and ![[embeds]] intact so backlinks/embeds work identically.
+		// Preserve paired brackets as literal source in extracted text.
 		if ch == '!' && i+2 < n && s[i+1] == '[' && s[i+2] == '[' {
 			if end := strings.Index(s[i+3:], "]]"); end >= 0 {
 				b.WriteString(s[i : i+3+end+2])

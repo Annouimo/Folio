@@ -1,72 +1,17 @@
 package document
 
-import "strings"
-
-// SetPageIcon gives the page an icon, an emoji, or none, as one step of the
-// history.
-func (e *Engine) SetPageIcon(icon string) {
-	e.Edit(func() { e.Doc.Icon = strings.TrimSpace(icon) })
-}
-
-// SetCover gives the page a cover, or none: a gradient as
-// "gradient:name" or a picture beside the document. A cover the format
-// cannot hold is ignored.
-func (e *Engine) SetCover(cover string) {
-	if !ValidCover(cover) {
-		return
-	}
-	e.Edit(func() { e.Doc.Cover, e.Doc.CoverY = cover, 0 })
-}
-
-// SetCoverY shows another part of the picture cover, from -1 its top to 1
-// its bottom, as one step of the history.
-func (e *Engine) SetCoverY(y float64) {
-	y = min(max(y, -1), 1)
-	if y != y || y == e.Doc.CoverY {
-		return
-	}
-	e.Edit(func() { e.Doc.CoverY = y })
-}
-
-// SetFrontmatter updates the document's preserved user YAML frontmatter as
-// one step of the history.
-func (e *Engine) SetFrontmatter(fm string) {
-	trimmed := strings.TrimRight(fm, "\r\n")
-	if trimmed == e.Doc.Frontmatter {
-		return
-	}
-	e.Edit(func() { e.Doc.Frontmatter = trimmed })
-}
-
-// SetHeadingNumbering changes the page's numbering setting as one history step.
-func (e *Engine) SetHeadingNumbering(enabled bool) {
-	if e.Doc.HeadingNumbering != enabled {
-		e.Edit(func() { e.Doc.HeadingNumbering = enabled })
-	}
-}
-
 // ReplaceDocument puts the blocks and page metadata of doc in place of the
 // document's, as one step of the history, as restoring an earlier version
 // does; the caret goes to the start.
 func (e *Engine) ReplaceDocument(doc *Document) {
-	fresh := doc.Clone()
-	revision := e.Revision()
-	resetFolds := false
+
 	e.Edit(func() {
-		resetFolds = len(e.toggleFolds) > 0
-		e.toggleFolds = nil
-		e.Doc.Blocks, e.Doc.Icon, e.Doc.Cover, e.Doc.CoverY = fresh.Blocks, fresh.Icon, fresh.Cover, fresh.CoverY
-		e.Doc.Goal, e.Doc.Frontmatter, e.Doc.ImportSource = fresh.Goal, fresh.Frontmatter, fresh.ImportSource
-		e.Doc.HeadingNumbering = fresh.HeadingNumbering
+		*e.Doc = *doc.Clone()
 		if len(e.Doc.Blocks) == 0 {
 			e.Doc.Blocks = []*Block{NewBlock("paragraph", "")}
 		}
 		e.SetSelection(0, 0)
 	})
-	// An identical replacement can still restore the authored visibility.
-	if resetFolds && e.Revision() == revision {
-		e.changed()
-	}
 }
 
 // MapText runs change over the text of every run of the document, as one
@@ -145,22 +90,13 @@ func (e *Engine) MoveSection(id, before string) {
 	})
 }
 
-// SetGoal sets how many words the page means to reach, as one step of the
-// history: 0 takes the goal away.
-func (e *Engine) SetGoal(words int) {
-	if words < 0 || words > 1000000 {
-		return
-	}
-	e.Edit(func() { e.Doc.Goal = words })
-}
-
 // MapProse runs change over the text of every run that is prose, not
 // code, a formula or source kept as written, as one step of the history,
 // and reports whether anything changed: tags that are renamed.
 func (e *Engine) MapProse(change func(string) string) bool {
 	before := e.version
 	e.Edit(func() {
-		prose := func(r Run) bool { return !r.Style.Code && !r.Style.Kbd }
+		prose := func(r Run) bool { return !r.Style.Code }
 		var walk func([]*Block)
 		walk = func(blocks []*Block) {
 			for _, b := range blocks {

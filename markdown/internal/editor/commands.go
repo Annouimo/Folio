@@ -6,47 +6,11 @@ import (
 
 // Commands the host offers in its command bar.
 
-// StartWikiLink types "[[" at the caret, which opens the list of documents
-// to link to.
-func (e *Editor) StartWikiLink() {
-	e.ReplaceText(nil, "[[")
-	e.wiki.dismissed = -1
-	e.Focus()
-}
-
 // InsertMath inserts a math block after the caret's block and puts the
 // caret in it.
 func (e *Editor) InsertMath() {
 	e.Engine.Insert(document.NewBlock("math", ""))
 	e.Focus()
-}
-
-// EditPageIcon gives the page an icon when it has none and opens the icon
-// picker.
-func (e *Editor) EditPageIcon() {
-	if e.Doc.Icon == "" {
-		e.Engine.SetPageIcon(pageEmoji[0])
-	}
-	e.header.iconOpen, e.header.coverOpen = true, false
-}
-
-// EditCover gives the page a cover when it has none and opens the cover
-// picker.
-func (e *Editor) EditCover() {
-	if e.Doc.Cover == "" {
-		e.Engine.SetCover("gradient:" + document.CoverGradients[0])
-	}
-	e.header.coverOpen, e.header.iconOpen = true, false
-}
-
-// EditFrontmatter opens the inline YAML frontmatter editor at the top of the page.
-func (e *Editor) EditFrontmatter() {
-	if e.ReadOnly || e.hideFrontmatter {
-		return
-	}
-	e.closeHeader()
-	e.startFrontmatterEdit()
-	e.Scroll.SetY(0)
 }
 
 // sectionHeadings are the indexes of the top-level headings of the
@@ -136,7 +100,7 @@ func (e *Editor) MoveLines(delta int) bool {
 		moved = e.tableSel.index != sel.index
 	} else {
 		leaf := e.Engine.LeafAt(min(e.Anchor, e.Caret))
-		if isAtomicVisualBlock(leaf.Block) || e.sourcePreview.id == leaf.Block.ID {
+		if e.sourcePreview.id == leaf.Block.ID {
 			moved = e.Engine.MoveBlocksAtSelection(delta)
 		} else {
 			moved = e.Engine.MoveLines(delta)
@@ -147,20 +111,4 @@ func (e *Editor) MoveLines(delta int) bool {
 		e.reveal, e.vertical = true, false
 	}
 	return moved
-}
-
-// InsertToggle turns the caret's empty paragraph, or a new one below, into
-// a toggle with a line of content under it.
-func (e *Editor) InsertToggle() {
-	for _, it := range insertions {
-		if it.kind == "toggle" {
-			leaf := e.Engine.LeafAt(e.Caret)
-			if leaf.Block.Kind != "paragraph" || leaf.Block.Text() != "" {
-				e.Engine.Insert(document.NewBlock("paragraph", ""))
-				e.sync()
-			}
-			e.insertItem(it)
-			return
-		}
-	}
 }

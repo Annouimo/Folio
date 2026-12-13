@@ -1,13 +1,12 @@
 package editor
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/Annouimo/Folio/markdown/internal/document"
-	"github.com/Annouimo/Folio/markdown/internal/pdf"
+
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -83,126 +82,6 @@ func TestPlainTextCopyNeverLeaksInlineImagePlaceholder(t *testing.T) {
 	tt.Frame()
 	if plain := e.selectionPlainText(ui.TextInputRange{Start: ruleLeaf.Start, End: ruleLeaf.End}, e.Engine.Fragment(), ""); plain != "" {
 		t.Fatalf("rule selectionPlainText = %q; want empty", plain)
-	}
-}
-
-func TestBlockBackgroundWithSingleInlineImageMarkdownRoundTrip(t *testing.T) {
-	cases := []struct {
-		name      string
-		md        string
-		wantBg    string
-		wantAlign string
-	}{
-		{
-			name:   "tinted paragraph with single sized img",
-			md:     `<p style="background-color:#E1EAFF" data-bg="blue"><img src="badge.svg" alt="CI" width="88"></p>`,
-			wantBg: "blue",
-		},
-		{
-			name:      "centered tinted div with picture",
-			md:        `<div align="center" style="background-color:#FEFFF0" data-bg="light-yellow"><picture><source media="(prefers-color-scheme: dark)" srcset="dark.svg"><img src="light.svg" alt="Logo" width="120"></picture></div>`,
-			wantBg:    "light-yellow",
-			wantAlign: "center",
-		},
-		{
-			name:      "outer tinted div with child p containing single img",
-			md:        "<div align=\"right\" data-bg=\"green\">\n  <p><img src=\"ok.png\" alt=\"OK\" width=\"48\"></p>\n</div>",
-			wantBg:    "green",
-			wantAlign: "right",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			doc := ImportMarkdown(tc.md)
-			if len(doc.Blocks) != 1 {
-				t.Fatalf("block count = %d; want 1", len(doc.Blocks))
-			}
-			b := doc.Blocks[0]
-			if b.Kind != "paragraph" || b.Background != tc.wantBg || b.Align != tc.wantAlign {
-				t.Fatalf("imported block = kind=%q bg=%q align=%q; want paragraph bg=%q align=%q",
-					b.Kind, b.Background, b.Align, tc.wantBg, tc.wantAlign)
-			}
-			if len(b.Runs) != 1 || !b.Runs[0].IsImage() {
-				t.Fatalf("expected single InlineImageRun, got %+v", b.Runs)
-			}
-
-			// Force fresh export by clearing ImportSource and re-importing.
-			doc.ImportSource = ""
-			exported := ExportMarkdown(doc)
-			reloaded := ImportMarkdown(exported)
-			if len(reloaded.Blocks) != 1 || reloaded.Blocks[0].Kind != "paragraph" ||
-				reloaded.Blocks[0].Background != tc.wantBg || !reloaded.Blocks[0].Runs[0].IsImage() {
-				t.Fatalf("round-trip lost background or inline image:\nexported:\n%s\ngot:%+v", exported, reloaded.Blocks[0])
-			}
-		})
-	}
-}
-
-func TestNumberedListBackgroundRoundTripPreservesAutoNumbering(t *testing.T) {
-	ed := New("1. 第一步\n2. 第二步\n3. 第三步\n")
-	ed.Engine.SetBlockBackground(ed.Doc.Blocks[1].ID, "orange")
-	md := ExportMarkdown(ed.Doc)
-
-	reloaded := ImportMarkdown(md)
-	if len(reloaded.Blocks) != 3 {
-		t.Fatalf("reloaded blocks = %d; want 3\nMD:\n%s", len(reloaded.Blocks), md)
-	}
-	for i, b := range reloaded.Blocks {
-		if b.Kind != "numbered" || b.Start != 0 {
-			t.Fatalf("block[%d]: kind=%q Start=%d; want numbered Start=0\nMD:\n%s", i, b.Kind, b.Start, md)
-		}
-	}
-	if reloaded.Blocks[1].Background != "orange" {
-		t.Fatalf("block[1].Background = %q; want orange", reloaded.Blocks[1].Background)
-	}
-
-	// Inserting a new item before item 0 must renumber the whole list cleanly to 1, 2, 3, 4.
-	ed2 := New(md)
-	ed2.SetSelection(0, 0)
-	ed2.Engine.Replace(0, 0, "零\n")
-	nums := document.ListNumbers(ed2.Doc.Blocks)
-	wantNums := []int{1, 2, 3, 4}
-	for i, w := range wantNums {
-		if i >= len(nums) || nums[i] != w {
-			t.Fatalf("list numbers after prepend = %v; want %v", nums, wantNums)
-		}
-	}
-}
-
-func TestImportHTMLDetailsBackgroundScopingAndEmbedImages(t *testing.T) {
-	rawHTML := `<style>.hl-red { color: #d83931; }</style>` +
-		`<details open style="background-color:#FEEAD2" data-bg="orange">` +
-		`<summary>折叠标题</summary><p>内部普通正文</p></details>` +
-		`<div class="arcmd-columns"><div class="arcmd-column"><table><tr><td class="hl-red">左栏红字</td></tr></table></div>` +
-		`<div class="arcmd-column"><p data-bg="blue">右栏</p></div></div>`
-
-	doc := ImportHTML(rawHTML)
-	if len(doc.Blocks) < 3 {
-		t.Fatalf("ImportHTML blocks = %d; want >= 3", len(doc.Blocks))
-	}
-	if doc.Blocks[0].Background != "orange" {
-		t.Fatalf("summary block background = %q; want orange", doc.Blocks[0].Background)
-	}
-	if doc.Blocks[1].Background != "" {
-		t.Fatalf("details body paragraph inherited background %q; want empty", doc.Blocks[1].Background)
-	}
-	for bi, b := range doc.Blocks[:2] {
-		for _, r := range b.Runs {
-			if r.Style.Highlight != "" {
-				t.Fatalf("block[%d] leaked inline Highlight=%q", bi, r.Style.Highlight)
-			}
-		}
-	}
-	cols := doc.Blocks[2]
-	leftCell := cols.Children[0].Children[0].Children[0].Children[0]
-	if cols.Kind != "columns" || leftCell.Runs[0].Style.Color != "red" || cols.Children[1].Children[0].Background != "blue" {
-		t.Fatalf("columnsOfHTML dropped stylesheet classes or column bg: runs=%+v rightBg=%q", leftCell.Runs, cols.Children[1].Children[0].Background)
-	}
-
-	embedded := ImportHTMLDocument(`<details open><summary style="background-color:#FEEAD2" data-bg="orange">章节摘要</summary><p>正文</p></details>`, HTMLImportOptions{EmbedImages: true}).Doc
-	if len(embedded.Blocks) < 2 || embedded.Blocks[0].Background != "orange" || embedded.Blocks[1].Background != "" {
-		t.Fatalf("EmbedImages lost <summary> background: %+v", embedded.Blocks)
 	}
 }
 
@@ -306,78 +185,6 @@ func TestSVGStableCachingMalformedDimensionsAndPDFAspectRatio(t *testing.T) {
 	}
 	if rasterizeSVGForPDF(ImageResource{SVG: infSVG}, 100, 100, ui.LightTheme()) != nil {
 		t.Fatal("expected nil PDF raster for +Inf SVG")
-	}
-}
-
-func TestDangerousURLSchemesBlockedAndBarePercentRelativeImagePreserved(t *testing.T) {
-	// 1. Bare '%' in local relative image path survives edit + ExportMarkdown.
-	src := "<p>Badge <img src=\"assets/100%_pass.svg\" alt=\"100%\" width=\"90\"></p>\n"
-	ed := New(src)
-	leaf := ed.Doc.Leaves()[0]
-	ed.Engine.Replace(leaf.End, leaf.End, "!")
-	exported := ExportMarkdown(ed.Doc)
-	if !strings.Contains(exported, `src="assets/100%_pass.svg"`) {
-		t.Fatalf("bare-percent relative image was dropped on ExportMarkdown:\n%s", exported)
-	}
-
-	// 2. Dangerous schemes blocked across Markdown/HTML import, HTML export, click/OpenLink, and PDF /URI.
-	maliciousMD := strings.Join([]string{
-		`[xss](javascript:alert(1))`,
-		`[vbs](vbscript:msgbox(1))`,
-		`[local](file:///etc/passwd)`,
-		`<a href="&#10;javascript:alert(2)"><img src="ok.svg" width="40"></a>`,
-		`<img src="file:///etc/passwd" width="40">`,
-	}, "\n\n")
-	malDoc := ImportMarkdown(maliciousMD)
-	for _, b := range malDoc.Blocks {
-		if b.Kind == "image" && strings.HasPrefix(strings.ToLower(b.URL), "file:") {
-			t.Fatalf("file: image block was imported: %+v", b)
-		}
-		for _, r := range b.Runs {
-			if r.Style.Link != "" {
-				t.Fatalf("dangerous link survived ImportMarkdown: %q", r.Style.Link)
-			}
-		}
-	}
-
-	// Construct an unvalidated in-memory block with dangerous Link & Background to test export defense-in-depth.
-	memDoc := document.New()
-	badPara := document.NewBlock("paragraph", "")
-	badPara.Background = `blue" onclick="alert(1)`
-	badPara.Runs = []document.Run{
-		{Text: "bad", Style: document.Style{Link: "file:///System/Applications/Calculator.app"}},
-		{Text: "js", Style: document.Style{Link: "javascript:alert(1)"}},
-		{Text: "good", Style: document.Style{Link: "https://example.com/ok"}},
-	}
-	memDoc.Blocks = []*document.Block{badPara}
-
-	htmlOut := ExportHTML(memDoc)
-	if strings.Contains(htmlOut, "onclick=") || strings.Contains(htmlOut, "file://") || strings.Contains(htmlOut, "javascript:") {
-		t.Fatalf("ExportHTML leaked dangerous attribute or scheme:\n%s", htmlOut)
-	}
-	mdOut := ExportMarkdown(memDoc)
-	if strings.Contains(mdOut, "onclick=") || strings.Contains(mdOut, "file://") || strings.Contains(mdOut, "javascript:") {
-		t.Fatalf("ExportMarkdown leaked dangerous attribute or scheme:\n%s", mdOut)
-	}
-
-	pdfEd := New("")
-	pdfEd.Engine = document.NewEngine(memDoc)
-	pdfEd.sync()
-	opts := Options{Width: 794, Theme: ui.LightTheme()}
-	pdfEd.layout(opts)
-	var pdfBuf bytes.Buffer
-	pw := pdf.NewWriter(&pdfBuf, "url-safety")
-	vp := pw.NewVectorPage(595, 842)
-	pdfEd.ExportVectorPage(vp, opts, 0, 1000, 0, 1, []float32{0}, 794, 1123, 48)
-	if err := pw.FinishVectorPage(vp); err != nil {
-		t.Fatal(err)
-	}
-	if err := pw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	pdfStr := pdfBuf.String()
-	if strings.Contains(pdfStr, "javascript:") || strings.Contains(pdfStr, "file://") || !strings.Contains(pdfStr, "https://example.com/ok") {
-		t.Fatalf("unexpected PDF /URI annotations in output")
 	}
 }
 

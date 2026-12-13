@@ -1,129 +1,11 @@
 package editor
 
 import (
-	"strings"
 	"testing"
 
-	"github.com/Annouimo/Folio/markdown/internal/document"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestCopyPlainTextListsMixedBlocksTableAndColumns(t *testing.T) {
-	md := strings.Join([]string{
-		"## 标题 **加粗**",
-		"",
-		"段落含 [链接](https://example.com) 与 `code`。",
-		"",
-		"- 列表项一",
-		"- **列表项二**",
-		"- [列表链接](https://example.com/list)",
-		"",
-		"1. 有序一",
-		"2. 有序二",
-		"",
-		"- [ ] 待办一",
-		"- [x] 已完成二",
-		"",
-		"> 引用文本",
-		"",
-		"```go",
-		"fmt.Println(1)",
-		"```",
-		"",
-		"---",
-		"",
-		"| 名称 | 说明 |",
-		"| --- | --- |",
-		"| **ArcMD** | `纯 Go` |",
-		"",
-		"结尾段落",
-	}, "\n")
-	e, tt := newTester(md)
-	focus(e, tt)
-
-	// 1. Selecting a single full bullet item with Cmd+Shift+C strips "- " and inline styles.
-	leaves := e.Doc.Leaves()
-	bulletLeaf := leaves[2]
-	if bulletLeaf.Block.Kind != "bullet" {
-		t.Fatalf("expected bullet leaf at index 2, got %s", bulletLeaf.Block.Kind)
-	}
-	e.SetSelection(bulletLeaf.Start, bulletLeaf.End)
-	tt.Frame()
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
-	if got, want := tt.Clipboard(), "列表项一"; got != want {
-		t.Fatalf("single bullet plain copy = %q; want %q", got, want)
-	}
-	// Explicit Copy as Plain Text must NOT write rich formats.
-	data := tt.ClipboardData()
-	if b, err := data.Read(fragmentFormat); err == nil && len(b) > 0 {
-		t.Fatalf("copy-plain unexpectedly wrote ArcMD fragment format")
-	}
-	if b, err := data.Read(transfer.Markdown); err == nil && len(b) > 0 {
-		t.Fatalf("copy-plain unexpectedly wrote Markdown format: %q", string(b))
-	}
-	if b, err := data.Read(transfer.HTML); err == nil && len(b) > 0 {
-		t.Fatalf("copy-plain unexpectedly wrote HTML format: %q", string(b))
-	}
-
-	// 2. Selecting all 3 bullet items joins consecutive list items with single newline.
-	e.SetSelection(leaves[2].Start, leaves[4].End)
-	tt.Frame()
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
-	if got, want := tt.Clipboard(), "列表项一\n列表项二\n列表链接"; got != want {
-		t.Fatalf("multi-bullet plain copy = %q; want %q", got, want)
-	}
-
-	// 3. Select all and copy as plain text: lists use \n, non-list blocks use \n\n, rule skipped, table uses \t+\n.
-	e.SetSelection(0, e.Len())
-	tt.Frame()
-	scrollBefore := e.Scroll.Y()
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
-	wantAll := strings.Join([]string{
-		"标题 加粗",
-		"",
-		"段落含 链接 与 code。",
-		"",
-		"列表项一",
-		"列表项二",
-		"列表链接",
-		"有序一",
-		"有序二",
-		"待办一",
-		"已完成二",
-		"",
-		"引用文本",
-		"",
-		"fmt.Println(1)",
-		"",
-		"名称\t说明",
-		"ArcMD\t纯 Go",
-		"",
-		"结尾段落",
-	}, "\n")
-	if got := tt.Clipboard(); got != wantAll {
-		t.Fatalf("full doc plain copy =\n%q\nwant:\n%q", got, wantAll)
-	}
-	if e.Scroll.Y() != scrollBefore || e.Anchor != 0 || e.Caret != e.Len() {
-		t.Fatalf("copy-plain altered scroll or selection")
-	}
-
-	// 4. Columns flatten child blocks cleanly without HTML wrappers.
-	colDoc := document.New()
-	cols := document.Columns()
-	cols.Children[0].Children = []*document.Block{
-		document.NewBlock("heading", "左栏"),
-		document.NewBlock("bullet", "条目 A"),
-		document.NewBlock("bullet", "条目 B"),
-	}
-	cols.Children[1].Children = []*document.Block{
-		document.NewBlock("paragraph", "右栏正文"),
-	}
-	colDoc.Blocks = []*document.Block{cols}
-	if got, want := exportFragmentPlainText(colDoc), "左栏\n\n条目 A\n条目 B\n\n右栏正文"; got != want {
-		t.Fatalf("columns plain text = %q; want %q", got, want)
-	}
-}
 
 func TestCopyPlainTextContextMenuBlockMenusReadOnlyAndRebind(t *testing.T) {
 	e := New("- **第一项**\n- 第二项\n\n普通段落")
@@ -225,7 +107,7 @@ func TestCopyPlainTextContextMenuBlockMenusReadOnlyAndRebind(t *testing.T) {
 	}
 }
 
-func TestCopyPlainTextDefaultOptionPreservesInAppRichPaste(t *testing.T) {
+func TestCopyPlainTextDefaultOptionUsesOnlyText(t *testing.T) {
 	e := New("- **alpha**\n- beta")
 	copyPlainDefault := true
 	tt := ui.NewTester(func() {
@@ -238,31 +120,16 @@ func TestCopyPlainTextDefaultOptionPreservesInAppRichPaste(t *testing.T) {
 	e.SetSelection(leaves[0].Start, leaves[1].End)
 	tt.Frame()
 
-	// Standard Cmd+C puts stripped plain text on transfer.Text and retains ArcMD's
-	// private fragmentFormat for in-app paste, while omitting external HTML/Markdown
-	// formats so rich external apps (Word, Notes, Typora, Feishu) also paste plain text.
 	tt.Key(ui.Cmd, ui.KeyC)
 	if got, want := tt.Clipboard(), "alpha\nbeta"; got != want {
 		t.Fatalf("Cmd+C with CopyPlainText=true gave transfer.Text = %q; want %q", got, want)
 	}
 	data := tt.ClipboardData()
-	if frag, err := data.Read(fragmentFormat); err != nil || len(frag) == 0 {
-		t.Fatalf("expected ArcMD fragment format retained for in-app paste: err=%v", err)
-	}
 	if md, err := data.Read(transfer.Markdown); err == nil && len(md) > 0 {
 		t.Fatalf("expected transfer.Markdown omitted when CopyPlainText=true, got %q", string(md))
 	}
 	if htmlBytes, err := data.Read(transfer.HTML); err == nil && len(htmlBytes) > 0 {
 		t.Fatalf("expected transfer.HTML omitted when CopyPlainText=true, got %q", string(htmlBytes))
-	}
-
-	// Pasting into another ArcMD editor restores the rich bullet list & bold formatting.
-	dst, dstTT := newTester("")
-	focus(dst, dstTT)
-	dstTT.SetClipboardData(data)
-	dstTT.Key(ui.Cmd, ui.KeyV)
-	if len(dst.Doc.Blocks) != 2 || dst.Doc.Blocks[0].Kind != "bullet" || !dst.Doc.Blocks[0].Runs[0].Style.Bold {
-		t.Fatalf("in-app paste lost formatting: %+v", dst.Doc.Blocks)
 	}
 
 	// Explicit Cmd+Shift+C writes ONLY plain text so even pasting into ArcMD yields plain paragraphs, not bullets.
@@ -284,49 +151,5 @@ func TestCopyPlainTextDefaultOptionPreservesInAppRichPaste(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyC)
 	if got, want := tt.Clipboard(), "alpha\nbeta"; got != want {
 		t.Fatalf("multi-block Cmd+C with CopyPlainText=true = %q; want %q", got, want)
-	}
-}
-
-// 同一段文字被其他应用重新复制时，不能误用之前的内部结构。
-func TestFolioClipboardGeneration(t *testing.T) {
-	old := clipboardGeneration
-	gen := uintptr(7)
-	clipboardGeneration = func() uintptr { return gen }
-	defer func() {
-		clipboardGeneration = old
-		localFragment.generation = 0
-		localFragment.text = ""
-		localFragment.data = ""
-	}()
-	e := New("**alpha**")
-	tt := ui.NewTester(func() { View(e, Options{Folio: true, Width: 680, Theme: ui.Current().Theme()}) }, 720, 480)
-	focus(e, tt)
-	e.SetSelection(0, 5)
-	tt.Key(ui.Cmd, ui.KeyC)
-	if localFragment.generation != gen || localFragment.data == "" {
-		t.Fatal("missing internal fragment")
-	}
-	src := tt.Clipboard()
-	paste := func() string {
-		dst := New("")
-		test := ui.NewTester(func() { View(dst, Options{Folio: true, Width: 680, Theme: ui.Current().Theme()}) }, 720, 480)
-		focus(dst, test)
-		test.SetClipboard(src)
-		test.Key(ui.Cmd, ui.KeyV)
-		return ExportMarkdown(dst.Doc)
-	}
-	if got := paste(); !strings.Contains(got, "**alpha**") {
-		t.Fatal(got)
-	}
-	gen++
-	// 使纯文本与本地片段包含的内容不同，区分导入与直接复用。
-	localFragment.text = "new"
-	src = "new"
-	if got := paste(); strings.TrimSpace(got) != "new" {
-		t.Fatal(got)
-	}
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
-	if localFragment.data != "" {
-		t.Fatal("plain copy retained private data")
 	}
 }

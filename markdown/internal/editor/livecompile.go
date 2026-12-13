@@ -46,7 +46,7 @@ func (e *Editor) trySmartInput(r *ui.TextInputRange, text string) bool {
 		return false
 	}
 	l := e.LeafAt(e.Caret)
-	if literalBlock(l.Block.Kind) || e.CurrentStyle().Code || e.CurrentStyle().Kbd || e.inlineMath.blockID != "" {
+	if literalBlock(l.Block.Kind) || e.CurrentStyle().Code || e.inlineMath.blockID != "" {
 		return false
 	}
 	raw := l.Block.Text()
@@ -402,7 +402,7 @@ func (e *Editor) tryLiveInlineMarkdown(l document.Leaf, raw string, lineStartByt
 
 	// Ensure no part of the delimiter or content sits inside an existing code, kbd, or link span.
 	for _, run := range document.SliceRuns(l.Block.Runs, blockOpenU16, blockCloseEndU16) {
-		if run.Style.Code || run.Style.Kbd || run.Style.Link != "" {
+		if run.Style.Code || run.Style.Link != "" {
 			return false
 		}
 	}
@@ -741,7 +741,7 @@ func (e *Editor) tryLiveHTMLTag(l document.Leaf, raw string, lineStartByte, care
 			blockTagStartU16 := document.Len(raw[:tagStartByte])
 			blockTagEndU16 := document.Len(raw[:caretByte])
 			for _, run := range document.SliceRuns(l.Block.Runs, blockTagStartU16, blockTagEndU16) {
-				if run.Style.Code || run.Style.Kbd || run.Style.Link != "" {
+				if run.Style.Code || run.Style.Link != "" {
 					return false
 				}
 			}
@@ -832,7 +832,7 @@ func (e *Editor) compileLiveHTMLPair(l document.Leaf, raw string, openStartByte,
 	if openTok.DataAtom == atom.Span && (attr(openNode, "data-emoji") != "" || attr(openNode, "data-align") != "") {
 		return false
 	}
-	added := applyElementTagStyle(openNode, applyNodeRichStyle(openNode, styled(openNode, document.Style{}), true))
+	added := applyElementTagStyle(openNode, styled(openNode, document.Style{}))
 	if openTok.DataAtom != atom.Q && openTok.DataAtom != atom.Small && openTok.DataAtom != atom.Abbr && added == (document.Style{}) {
 		return false
 	}
@@ -846,7 +846,7 @@ func (e *Editor) compileLiveHTMLPair(l document.Leaf, raw string, openStartByte,
 		hasForbiddenSpan(document.SliceRuns(l.Block.Runs, blockCloseStartU16, blockCloseEndU16)) {
 		return false
 	}
-	if (added.Code || added.Kbd) && hasForbiddenSpan(document.SliceRuns(l.Block.Runs, blockOpenEndU16, blockCloseStartU16)) {
+	if (added.Code) && hasForbiddenSpan(document.SliceRuns(l.Block.Runs, blockOpenEndU16, blockCloseStartU16)) {
 		return false
 	}
 	for _, itok := range inlineTokensInBlock(l.Block, raw) {
@@ -871,7 +871,7 @@ func (e *Editor) compileLiveHTMLPair(l document.Leaf, raw string, openStartByte,
 	middle := document.SliceRuns(runs, blockOpenEndU16, blockCloseStartU16)
 	suffix := document.SliceRuns(runs, blockCloseEndU16, totalU16)
 	for i := range middle {
-		middle[i].Style = applyElementTagStyle(openNode, applyNodeRichStyle(openNode, styled(openNode, middle[i].Style), true))
+		middle[i].Style = applyElementTagStyle(openNode, styled(openNode, middle[i].Style))
 	}
 	if openTok.DataAtom == atom.Q {
 		quoteStyle := baseTyping
@@ -953,10 +953,7 @@ func findMatchingHTMLCloser(s, name string, target atom.Atom) (start, end int, o
 
 func isLivePairedHTMLAtom(a atom.Atom) bool {
 	switch a {
-	case atom.Kbd, atom.U, atom.Ins, atom.Sup, atom.Sub, atom.Mark,
-		atom.B, atom.Strong, atom.I, atom.Em, atom.Var, atom.Dfn, atom.Cite,
-		atom.S, atom.Del, atom.Strike, atom.Code, atom.Samp, atom.Tt, atom.Q,
-		atom.Small, atom.Abbr, atom.Span, atom.Font:
+	case atom.B, atom.Strong, atom.I, atom.Em, atom.S, atom.Del, atom.Strike, atom.Code:
 		return true
 	}
 	return false
@@ -964,7 +961,7 @@ func isLivePairedHTMLAtom(a atom.Atom) bool {
 
 func hasForbiddenSpan(runs []document.Run) bool {
 	for _, r := range runs {
-		if r.Style.Code || r.Style.Kbd || r.Style.Link != "" {
+		if r.Style.Code || r.Style.Link != "" {
 			return true
 		}
 	}
@@ -978,31 +975,14 @@ func clearHTMLAddedStyle(base, added document.Style) document.Style {
 	if added.Italic {
 		base.Italic = false
 	}
-	if added.Underline {
-		base.Underline = false
-	}
+
 	if added.Strike {
 		base.Strike = false
 	}
 	if added.Code {
 		base.Code = false
 	}
-	if added.Kbd {
-		base.Kbd = false
-	}
-	if added.Script != "" {
-		base.Script = ""
-	}
-	if added.Highlight != "" {
-		base.Highlight = ""
-	}
-	if added.Color != "" {
-		base.Color = ""
-	}
-	if added.Annotation != "" {
-		base.Annotation = ""
-		base.AnnotationColor = ""
-	}
+
 	if added.Link != "" {
 		base.Link = ""
 	}

@@ -80,7 +80,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 	}
 	l := e.LeafAt(target.Start)
 	cur := e.CurrentStyle()
-	if literalBlock(l.Block.Kind) || cur.Code || cur.Kbd {
+	if literalBlock(l.Block.Kind) || cur.Code {
 		e.pairs = nil
 		return false
 	}

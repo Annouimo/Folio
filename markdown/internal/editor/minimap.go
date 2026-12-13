@@ -94,7 +94,7 @@ func minimapStyle(b *document.Block) (x0, x1 float32, tone minimapTone) {
 			return 0, 0, minimapToneNone
 		}
 		return 0, .92, minimapToneHeading
-	case "paragraph", "toggle":
+	case "paragraph":
 		if minimapTextBlockEmpty(b) {
 			return 0, 0, minimapToneNone
 		}
@@ -109,7 +109,8 @@ func minimapStyle(b *document.Block) (x0, x1 float32, tone minimapTone) {
 			return 0, 0, minimapToneNone
 		}
 		return .04, .96, minimapToneText
-	case "callout", "blockquote":
+
+	case "blockquote":
 		return .04, .96, minimapToneText
 	case "rule":
 		return 0, 1, minimapToneRule
@@ -149,7 +150,7 @@ func (t minimapTone) height() float32 {
 // minimapReserve returns the room the strip takes, 0 when it is off or the
 // page left beside it is too narrow. It runs after the outline's reserve.
 func (e *Editor) minimapReserve(o Options) float32 {
-	want := o.Minimap && !e.printing && !e.noteSectionChild &&
+	want := o.Minimap && !e.printing &&
 		o.Width-minimapWidth >= minimapMinPage
 	// A floating outline on the right is an overlay over the same edge: it
 	// would cover the strip, so the strip steps aside until it is dismissed.

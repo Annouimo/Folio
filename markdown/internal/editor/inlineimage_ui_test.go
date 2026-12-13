@@ -1,14 +1,11 @@
 package editor
 
 import (
-	"bytes"
 	"image"
 	"image/color"
-	"strings"
-	"testing"
-	"time"
 
-	"github.com/Annouimo/Folio/markdown/internal/pdf"
+	"testing"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,118 +17,6 @@ func testSolidBitmap(w, h int, col color.RGBA) *ui.Bitmap {
 		}
 	}
 	return ui.NewBitmap(img)
-}
-
-func TestInlineImageLayoutAlignmentAndAsyncInvalidation(t *testing.T) {
-	bmp := testSolidBitmap(200, 100, color.RGBA{R: 40, G: 120, B: 220, A: 255})
-	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="24" viewBox="0 0 120 24"><rect width="120" height="24" rx="4" fill="#2563eb"/></svg>`))
-
-	md := strings.Join([]string{
-		`<img src="right.png" width="200" align="right">`,
-		`Trailing paragraph.`,
-		``,
-		`<img src="left.png" width="200" align="left">`,
-		``,
-		`Before <img src="icon.png" width="20" height="20"> <a href="https://example.com"><img src="badge.svg" alt="CI"></a> after`,
-	}, "\n") + "\n"
-
-	loaded := false
-	e := New(md)
-	opts := func() Options {
-		return Options{
-			Theme:  ui.LightTheme(),
-			Width:  800,
-			Column: 640,
-			LoadImage: func(src string) ImageResource {
-				switch src {
-				case "right.png", "left.png", "icon.png":
-					return ImageResource{Bitmap: bmp, Width: 200, Height: 100, Local: true}
-				case "badge.svg":
-					if !loaded {
-						return ImageResource{Loading: true}
-					}
-					return ImageResource{SVG: svg, Width: 120, Height: 24, LoadedAt: time.Now(), Local: true}
-				default:
-					return ImageResource{Problem: ImageMissing, Local: true}
-				}
-			},
-		}
-	}
-
-	tt := ui.NewTester(func() {
-		View(e, opts())
-	}, 800, 600)
-	tt.Frame()
-
-	if len(e.rows) != 4 {
-		t.Fatalf("expected 4 rows (right img, para, left img, inline para), got %d", len(e.rows))
-	}
-	// Block 0: right-aligned image sits flush against right edge of column.
-	rRight := e.rows[0]
-	if rRight.picture == nil {
-		t.Fatal("right image has no picture figure")
-	}
-	rightEdge := rRight.rect.X + rRight.rect.W
-	if diff := rightEdge - (rRight.picture.bounds.X + rRight.picture.bounds.W); diff < -1 || diff > 1 {
-		t.Fatalf("right-aligned image bounds=%+v rect=%+v", rRight.picture.bounds, rRight.rect)
-	}
-	// Block 2: left-aligned image sits flush against left edge of column.
-	rLeft := e.rows[2]
-	if rLeft.picture == nil {
-		t.Fatal("left image has no picture figure")
-	}
-	if diff := rLeft.picture.bounds.X - rLeft.rect.X; diff < -1 || diff > 1 {
-		t.Fatalf("left-aligned image bounds=%+v rect=%+v", rLeft.picture.bounds, rLeft.rect)
-	}
-
-	// Block 3: two inline images on one line; badge.svg starts loading then updates via InvalidateImage.
-	rInline := e.rows[3]
-	if rInline.layout == nil || len(rInline.layout.objects) != 2 {
-		t.Fatalf("expected 2 inline image objects, got %+v", rInline.layout)
-	}
-	objIcon := rInline.layout.objects[0]
-	objBadgeLoading := rInline.layout.objects[1]
-	if !objIcon.hasImage || objIcon.rect.W < 19 || objIcon.rect.W > 21 || objIcon.imgH < 19 || objIcon.imgH > 21 {
-		t.Fatalf("inline icon geometry unexpected: rect=%+v imgH=%v", objIcon.rect, objIcon.imgH)
-	}
-	if !objBadgeLoading.imageRes.Loading {
-		t.Fatalf("expected badge.svg initially loading, got %+v", objBadgeLoading.imageRes)
-	}
-
-	// Complete async load and invalidate -> paragraph shape cache must re-shape to true 120x24 SVG bounds.
-	loaded = true
-	e.InvalidateImage("badge.svg")
-	tt.Frame()
-
-	objBadge := e.rows[3].layout.objects[1]
-	if objBadge.imageRes.SVG == nil || objBadge.rect.W < 119 || objBadge.rect.W > 121 || objBadge.imgH < 23 || objBadge.imgH > 25 {
-		t.Fatalf("after InvalidateImage badge.svg did not re-shape to 120x24: res=%+v rect=%+v imgH=%v", objBadge.imageRes, objBadge.rect, objBadge.imgH)
-	}
-
-	// Vector PDF export succeeds with both bitmap and SVG inline/block images.
-	var pdfBuf bytes.Buffer
-	pw := pdf.NewWriter(&pdfBuf, "Inline Images")
-	vp := pw.NewVectorPage(pdf.A4Width, pdf.A4Height)
-	e.ExportVectorPage(vp, Options{
-		Theme: ui.LightTheme(),
-		Width: 800,
-		LoadImage: func(src string) ImageResource {
-			if src == "badge.svg" {
-				return ImageResource{SVG: svg, Width: 120, Height: 24, Local: true}
-			}
-			return ImageResource{Bitmap: bmp, Width: 200, Height: 100, Local: true}
-		},
-	}, 0, 800, 0, 1, []float32{0}, 800, 1100, 40)
-	if err := pw.FinishVectorPage(vp); err != nil {
-		t.Fatalf("FinishVectorPage failed: %v", err)
-	}
-	if err := pw.Close(); err != nil {
-		t.Fatalf("PDF close failed: %v", err)
-	}
-	pdfBytes := pdfBuf.Bytes()
-	if !bytes.Contains(pdfBytes, []byte("https://example.com")) || !bytes.Contains(pdfBytes, []byte("/Subtype /Image")) {
-		t.Fatalf("PDF missing linked inline image annotation or embedded image")
-	}
 }
 
 func TestLinkedInlineImageClickBehaviorAndPopoverPreservation(t *testing.T) {

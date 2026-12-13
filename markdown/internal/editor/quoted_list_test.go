@@ -48,11 +48,7 @@ func TestQuotedListLayoutAndRoundTrip(t *testing.T) {
 	if doc, err := document.Decode(encoded); err != nil || !sameBlockSliceSemantics(doc.Blocks, e.Doc.Blocks) {
 		t.Fatalf("native quote round-trip: %v", err)
 	}
-	html := ExportHTML(e.Doc)
-	if !strings.Contains(html, "<ol><li>修改软件</li><li>保留原文</li></ol></blockquote>") {
-		t.Fatalf("HTML list escaped the quote: %s", html)
-	}
-	pasted := ImportHTML(html)
+	pasted := ImportHTML("<blockquote><p>说明</p><ol><li>修改软件</li><li>保留原文</li></ol></blockquote><h2>标题</h2>")
 	if len(pasted.Blocks) != 2 || pasted.Blocks[0].Kind != "blockquote" || pasted.Blocks[0].Children[len(pasted.Blocks[0].Children)-1].Text() != "保留原文" {
 		t.Fatalf("lost quoted list on HTML paste: %s", ExportMarkdown(pasted))
 	}

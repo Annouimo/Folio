@@ -18,7 +18,7 @@ func (e *Editor) spaced(text string, at int) string {
 		return text
 	}
 	leaf := e.Engine.LeafAt(at)
-	if k := leaf.Block.Kind; k == "code" || k == "raw" || k == "math" || e.Engine.CurrentStyle().Code || e.Engine.CurrentStyle().Kbd {
+	if k := leaf.Block.Kind; k == "code" || k == "raw" || k == "math" || e.Engine.CurrentStyle().Code {
 		return text
 	}
 	block := leaf.Block.Text()

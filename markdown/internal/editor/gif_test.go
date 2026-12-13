@@ -2,7 +2,7 @@ package editor
 
 import (
 	"bytes"
-	"encoding/base64"
+
 	"image"
 	"image/color"
 	"image/gif"
@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Annouimo/Folio/markdown/internal/bookdoc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -310,132 +309,6 @@ func TestAnimatedFrameAtNegativeTimestamp(t *testing.T) {
 	frame, next := r.frameAt(time.Unix(-1, -50_000_000))
 	if frame == nil || next <= 0 {
 		t.Fatalf("frameAt(negative) = (%v, %v); want valid frame and positive delay", frame, next)
-	}
-}
-
-func TestAnimatedGIFPlaybackInBlockInlineLightboxAndCover(t *testing.T) {
-	gifData := encodeTestAnimatedGIF(t, 160, 100, 2, 10) // 100ms red, 100ms blue (total 200ms)
-	frames, delays, origW, origH, ok := DecodeGIFFrames(gifData)
-	if !ok {
-		t.Fatal("DecodeGIFFrames failed")
-	}
-	res := ImageResource{
-		Bitmap: frames[0],
-		Frames: frames,
-		Delays: delays,
-		Width:  origW,
-		Height: origH,
-		Local:  true,
-	}
-	const cycle = 200 * time.Millisecond
-
-	t.Run("block image animates across frames and pauses on ReduceMotion", func(t *testing.T) {
-		e, tt := imageTester("![anim](anim.gif)", 600, res, nil, nil)
-		b := e.rows[0].picture.bounds
-		cx, cy := int(b.X+b.W/2), int(b.Y+b.H/2)
-
-		alignGIFPhase(e, tt, cycle, 50*time.Millisecond)
-		assertMostlyRed(t, "block frame 0", tt.Image().RGBAAt(cx, cy))
-
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyBlue(t, "block frame 1", tt.Image().RGBAAt(cx, cy))
-
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyRed(t, "block frame 0 loop", tt.Image().RGBAAt(cx, cy))
-
-		// Accessibility: ReduceMotion pins GIF to frame 0.
-		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyRed(t, "block ReduceMotion", tt.Image().RGBAAt(cx, cy))
-	})
-
-	t.Run("inline image animates across frames", func(t *testing.T) {
-		e, tt := imageTester("Before ![anim](anim.gif) after", 600, res, nil, nil)
-		if len(e.rows) == 0 || e.rows[0].layout == nil || len(e.rows[0].layout.objects) == 0 {
-			t.Fatal("inline image object missing")
-		}
-		r := e.rows[0]
-		o := r.layout.objects[0]
-		cx := int(r.x + o.rect.X + o.rect.W/2)
-		cy := int(r.y + o.rect.Y + o.rect.H/2)
-
-		alignGIFPhase(e, tt, cycle, 50*time.Millisecond)
-		assertMostlyRed(t, "inline frame 0", tt.Image().RGBAAt(cx, cy))
-
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyBlue(t, "inline frame 1", tt.Image().RGBAAt(cx, cy))
-	})
-
-	t.Run("lightbox preview animates across frames", func(t *testing.T) {
-		e, tt := imageTester("![anim](anim.gif)", 800, res, nil, nil)
-		if err := tt.Click("查看图片：anim.gif"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Key(0, ui.KeyEnter)
-		if !e.imageViewer.open {
-			t.Fatal("lightbox did not open")
-		}
-		// Settle past the 180ms opening hero transition.
-		tt.Advance(250 * time.Millisecond)
-		cx, cy := 400, 450
-
-		alignGIFPhase(e, tt, cycle, 50*time.Millisecond)
-		assertMostlyRed(t, "lightbox frame 0", tt.Image().RGBAAt(cx, cy))
-
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyBlue(t, "lightbox frame 1", tt.Image().RGBAAt(cx, cy))
-
-		tt.Key(0, ui.KeyEscape)
-		if e.imageViewer.open || len(e.imageViewer.frames) != 0 {
-			t.Fatalf("closing lightbox should clear frames: open=%v frames=%d", e.imageViewer.open, len(e.imageViewer.frames))
-		}
-	})
-
-	t.Run("document cover GIF animates across frames", func(t *testing.T) {
-		e := New("# Title\n\nBody")
-		e.Doc.Cover = "cover.gif"
-		tt := ui.NewTester(func() {
-			c := ui.Current()
-			View(e, Options{
-				Width:     600,
-				Theme:     c.Theme(),
-				LoadImage: func(string) ImageResource { return res },
-			})
-		}, 600, 600)
-		tt.Frame()
-		cr := e.header.coverRect
-		if cr.W <= 0 || cr.H <= 0 {
-			t.Fatalf("empty coverRect %+v", cr)
-		}
-		cx, cy := int(cr.X+cr.W/2), int(cr.Y+cr.H/2)
-
-		alignGIFPhase(e, tt, cycle, 50*time.Millisecond)
-		assertMostlyRed(t, "cover frame 0", tt.Image().RGBAAt(cx, cy))
-
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyBlue(t, "cover frame 1", tt.Image().RGBAAt(cx, cy))
-	})
-}
-
-func TestBookViewerDecodesAnimatedGIF(t *testing.T) {
-	gifData := encodeTestAnimatedGIF(t, 40, 30, 2, 10)
-	dataURI := "data:image/gif;base64," + base64.StdEncoding.EncodeToString(gifData)
-	htmlSrc := []byte(`<!doctype html><html><head><meta charset="utf-8"><title>GIF Book</title></head><body><p><img src="` + dataURI + `" alt="anim"/></p></body></html>`)
-	doc, err := bookdoc.OpenBytes("gif.html", htmlSrc)
-	if err != nil {
-		t.Fatalf("bookdoc.OpenBytes: %v", err)
-	}
-	t.Cleanup(func() { doc.Close() })
-
-	v := NewBookViewer(doc, nil)
-	res := v.loadBookImage(0, dataURI, nil)
-	if len(res.Frames) != 2 || len(res.Delays) != 2 || res.Width != 40 || res.Height != 30 {
-		t.Fatalf("loadBookImage = frames:%d delays:%d %dx%d; want 2 frames 40x30", len(res.Frames), len(res.Delays), res.Width, res.Height)
-	}
-	// Cached hit must keep Frames/Delays intact.
-	cached := v.loadBookImage(0, dataURI, nil)
-	if len(cached.Frames) != 2 || len(cached.Delays) != 2 {
-		t.Fatalf("cached loadBookImage lost animation frames: %d", len(cached.Frames))
 	}
 }
 

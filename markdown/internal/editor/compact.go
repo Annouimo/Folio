@@ -13,7 +13,7 @@ import (
 )
 
 func (e *Editor) isCodeCompactEligible(b *document.Block) bool {
-	return e.codeMaxHeight > 0 && !e.printing && b != nil && b.Kind == "code" && !isMermaidBlock(b) && !isWhiteboardBlock(b)
+	return e.codeMaxHeight > 0 && !e.printing && b != nil && b.Kind == "code" && !isMermaidBlock(b)
 }
 
 func (e *Editor) applyCodeCompact(r *row, top, bottom, gap, contentH float32) float32 {
@@ -51,7 +51,7 @@ func (e *Editor) applyCodeCompact(r *row, top, bottom, gap, contentH float32) fl
 // for the code block with id in the current editing session.
 func (e *Editor) ToggleCodeExpand(id string) {
 	b := e.blockByID(id)
-	if b == nil || b.Kind != "code" || isMermaidBlock(b) || isWhiteboardBlock(b) {
+	if b == nil || b.Kind != "code" || isMermaidBlock(b) {
 		return
 	}
 	if e.codeExpanded == nil {
@@ -69,7 +69,7 @@ func (e *Editor) ToggleCodeExpand(id string) {
 // for the image block with id in the current editing session.
 func (e *Editor) ToggleImageExpand(id string) {
 	b := e.blockByID(id)
-	if b == nil || b.Kind != "image" || isAtomicVisualBlock(b) {
+	if b == nil || b.Kind != "image" {
 		return
 	}
 	if e.imageExpanded == nil {

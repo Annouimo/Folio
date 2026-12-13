@@ -415,98 +415,10 @@ func TestCodeCardFoldWithCaretInsideAndAutoUnfoldOnEditFindAndMenu(t *testing.T)
 	}
 }
 
-func TestCodeCardFluidMotionAndHeaderHeightToggle(t *testing.T) {
-	var lines []string
-	for i := 1; i <= 20; i++ {
-		lines = append(lines, fmt.Sprintf("const item%02d = %d;", i, i*10))
-	}
-	md := "```ts\n" + strings.Join(lines, "\n") + "\n```\n\nBelow block"
-	e, tt := compactTester(md, 920, 160, 0, ImageResource{})
-	codeID := e.Doc.Blocks[0].ID
-
-	// Hovering card animates hoverT smoothly (0 -> 1) when reduceMotion is false.
-	d := findCodeDecoration(t, e, codeID)
-	tt.MoveTo(ui.Point{X: d.rect.X + 40, Y: d.rect.Y + 18})
-	tt.Frame()
-	tt.Advance(45 * time.Millisecond)
-	tt.Frame()
-	_, _, midHover := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
-	if midHover <= 0 || midHover >= 1 {
-		t.Fatalf("expected intermediate hover animation value in (0,1), got %v", midHover)
-	}
-	tt.Advance(350 * time.Millisecond)
-	tt.Frame()
-	_, _, endHover := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
-	if endHover < 0.99 {
-		t.Fatalf("expected hover animation to settle at 1, got %v", endHover)
-	}
-
-	// Clicking header height-toggle pill expands tall block and animates card height smoothly.
-	d = findCodeDecoration(t, e, codeID)
-	hexp := codeHeaderExpandButton(d)
-	if hexp.W <= 0 {
-		t.Fatal("expected header expand button on tall compact code card")
-	}
-	tt.ClickAt(ui.Point{X: hexp.X + hexp.W/2, Y: hexp.Y + hexp.H/2})
-	tt.Frame()
-	if e.IsCodeCompact(codeID) {
-		t.Fatal("expected header expand pill click to expand tall code block")
-	}
-	dExpanded := findCodeDecoration(t, e, codeID)
-	tt.Advance(35 * time.Millisecond)
-	tt.Frame()
-	animH, _, _ := e.codeVisualMetrics(dExpanded)
-	if animH <= 200 || animH >= dExpanded.rect.H-1 {
-		t.Fatalf("expected smooth intermediate expanded card height between 200 and %v, got %v", dExpanded.rect.H, animH)
-	}
-	tt.Advance(400 * time.Millisecond)
-	tt.Frame()
-	settledH, _, _ := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
-	if math.Abs(float64(settledH-dExpanded.rect.H)) > 0.5 {
-		t.Fatalf("expected settled height %v, got %v", dExpanded.rect.H, settledH)
-	}
-
-	// Folding animates openT (1 -> 0) and visual height smoothly, then settles at 68.
-	e.ToggleCodeFold(codeID)
-	tt.Frame()
-	tt.Advance(35 * time.Millisecond)
-	tt.Frame()
-	foldAnimH, foldOpenT, _ := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
-	if foldOpenT <= 0.01 || foldOpenT >= 0.99 || foldAnimH <= 70 {
-		t.Fatalf("expected smooth fold transition in progress, got H=%v openT=%v", foldAnimH, foldOpenT)
-	}
-	tt.Advance(400 * time.Millisecond)
-	tt.Frame()
-	finalH, finalOpenT, _ := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
-	if math.Abs(float64(finalH-68)) > 0.5 || finalOpenT != 0 {
-		t.Fatalf("expected settled folded card (68, openT=0), got H=%v openT=%v", finalH, finalOpenT)
-	}
-	if e.motion.moving {
-		t.Fatal("expected motion loop to stop once fold animation settled")
-	}
-}
-
 func TestCodeCardExportsHTMLTokensAndVectorPDFUnfolded(t *testing.T) {
 	md := "```python\n@dataclass\nclass Box:\n    ok = True\n    val = 1 + 2\n```\n"
 	e := New(md)
 	e.ToggleCodeFold(e.Doc.Blocks[0].ID)
-
-	htmlOut := ExportHTMLPage(e.Doc, testHTMLTheme())
-	for _, want := range []string{
-		`arcmd-tok-deco`,
-		`arcmd-tok-const`,
-		`arcmd-tok-op`,
-	} {
-		if !strings.Contains(htmlOut, want) {
-			t.Fatalf("expected exported HTML to contain %q:\n%s", want, htmlOut)
-		}
-	}
-	css := CodeTokenCSS(pageOf(Page{}, ui.LightTheme()).Tokens)
-	for _, want := range []string{".arcmd-tok-const", ".arcmd-tok-deco", ".arcmd-tok-op"} {
-		if !strings.Contains(css, want) {
-			t.Fatalf("expected CodeTokenCSS to include %q:\n%s", want, css)
-		}
-	}
 
 	// Vector PDF export forces printing=true, unfolding folded code blocks to full height.
 	light := ui.LightTheme()
@@ -645,5 +557,76 @@ func TestCodeCardSetReadOnlyClearsPressedHighlight(t *testing.T) {
 	tt.Frame()
 	if e.pressedCodeID != "" {
 		t.Fatalf("SetReadOnly did not clear pressedCodeID: %q", e.pressedCodeID)
+	}
+}
+
+func TestCodeCardFluidMotionAndHeaderHeightToggle(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 20; i++ {
+		lines = append(lines, fmt.Sprintf("const item%02d = %d;", i, i*10))
+	}
+	md := "```ts\n" + strings.Join(lines, "\n") + "\n```\n\nBelow block"
+	e, tt := compactTester(md, 920, 160, 0, ImageResource{})
+	codeID := e.Doc.Blocks[0].ID
+
+	// Hovering card animates hoverT smoothly (0 -> 1) when reduceMotion is false.
+	d := findCodeDecoration(t, e, codeID)
+	tt.MoveTo(ui.Point{X: d.rect.X + 40, Y: d.rect.Y + 18})
+	tt.Frame()
+	tt.Advance(45 * time.Millisecond)
+	tt.Frame()
+	_, _, midHover := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
+	if midHover <= 0 || midHover >= 1 {
+		t.Fatalf("expected intermediate hover animation value in (0,1), got %v", midHover)
+	}
+	tt.Advance(350 * time.Millisecond)
+	tt.Frame()
+	_, _, endHover := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
+	if endHover < 0.99 {
+		t.Fatalf("expected hover animation to settle at 1, got %v", endHover)
+	}
+
+	// Clicking header height-toggle pill expands tall block and animates card height smoothly.
+	d = findCodeDecoration(t, e, codeID)
+	hexp := codeHeaderExpandButton(d)
+	if hexp.W <= 0 {
+		t.Fatal("expected header expand button on tall compact code card")
+	}
+	tt.ClickAt(ui.Point{X: hexp.X + hexp.W/2, Y: hexp.Y + hexp.H/2})
+	tt.Frame()
+	if e.IsCodeCompact(codeID) {
+		t.Fatal("expected header expand pill click to expand tall code block")
+	}
+	dExpanded := findCodeDecoration(t, e, codeID)
+	tt.Advance(35 * time.Millisecond)
+	tt.Frame()
+	animH, _, _ := e.codeVisualMetrics(dExpanded)
+	if animH <= 200 || animH >= dExpanded.rect.H-1 {
+		t.Fatalf("expected smooth intermediate expanded card height between 200 and %v, got %v", dExpanded.rect.H, animH)
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	settledH, _, _ := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
+	if math.Abs(float64(settledH-dExpanded.rect.H)) > 0.5 {
+		t.Fatalf("expected settled height %v, got %v", dExpanded.rect.H, settledH)
+	}
+
+	// Folding animates openT (1 -> 0) and visual height smoothly, then settles at 68.
+	e.ToggleCodeFold(codeID)
+	tt.Frame()
+	tt.Advance(35 * time.Millisecond)
+	tt.Frame()
+	foldAnimH, foldOpenT, _ := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
+	if foldOpenT <= 0.01 || foldOpenT >= 0.99 || foldAnimH <= 70 {
+		t.Fatalf("expected smooth fold transition in progress, got H=%v openT=%v", foldAnimH, foldOpenT)
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	finalH, finalOpenT, _ := e.codeVisualMetrics(findCodeDecoration(t, e, codeID))
+	if math.Abs(float64(finalH-68)) > 0.5 || finalOpenT != 0 {
+		t.Fatalf("expected settled folded card (68, openT=0), got H=%v openT=%v", finalH, finalOpenT)
+	}
+	if e.motion.moving {
+		t.Fatal("expected motion loop to stop once fold animation settled")
 	}
 }

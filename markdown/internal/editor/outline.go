@@ -189,19 +189,6 @@ func (e *Editor) hasHeadings() bool {
 	return has
 }
 
-// hasBookmarks reports whether the outline has bookmarks to list.
-func (e *Editor) hasBookmarks() bool {
-	if len(e.bookmarks.marks) == 0 || e.bookmarks.toggle == nil {
-		return false
-	}
-	for b := range BookmarkBlocks(e.Doc.Blocks) {
-		if _, ok := e.bookmarks.marks[b.ID]; ok {
-			return true
-		}
-	}
-	return false
-}
-
 // outlineReserve settles the outline's mode for the pane width and returns
 // the room it takes beside the page now, moving to it.
 func (e *Editor) outlineReserve(o Options) float32 {
@@ -215,7 +202,7 @@ func (e *Editor) outlineReserve(o Options) float32 {
 	}
 	was := s.mode
 	s.mode = outlineOff
-	if s.set != nil && (e.hasHeadings() || e.hasBookmarks() || e.hasRelatedCards()) {
+	if s.set != nil && e.hasHeadings() {
 		s.mode = outlineFloating
 		minPage := float32(outlineMinPage)
 		unfolding := was == outlineFloating && s.open
@@ -234,8 +221,6 @@ func (e *Editor) outlineReserve(o Options) float32 {
 		s.floating = false
 	}
 	if e.ready && was == outlineOff && s.mode == outlineBeside && s.open {
-		// The first bookmark of a page without headings brings the outline
-		// in under the reader's pointer: it slides, as when opened by hand.
 		s.toggled = true
 	}
 	// Beside the title, unless the page's margin without the outline is
@@ -319,7 +304,14 @@ func (e *Editor) ToggleOutline() {
 func (e *Editor) jumpTo(id string, y float32) {
 	c := ui.Current()
 	e.scrollGlide.active = false
-	to := min(max(0, y-24), e.outlineState.scrollMax)
+	if leaf, ok := e.Engine.LeafByID(id); ok {
+		e.SetSelection(leaf.Start, leaf.Start)
+		e.Focus()
+		e.reveal = false
+		e.revealAt = nil
+	}
+	e.outlineState.jump = outlineJump{}
+	to := e.headingTarget(y)
 	if c.Preferences().ReduceMotion {
 		e.Scroll.SetY(to)
 		return
@@ -341,7 +333,7 @@ func (e *Editor) stepJump() {
 	}
 	if hi, ok := e.handleIDs[j.id]; ok {
 		h := *e.indexedHandle(hi)
-		j.to = min(max(0, h.top-24), e.outlineState.scrollMax)
+		j.to = e.headingTarget(h.top)
 	}
 	t := float32(c.Now().Sub(j.start)) / float32(jumpDuration)
 	if t >= 1 {
@@ -387,11 +379,9 @@ func (e *Editor) outlineView(reserve, paneWidth float32, entries func()) {
 		} else {
 			open.Style(style.Left(16))
 		}
-		hover := hoverSignal(open)
+
 		color := func() style.Color {
-			if hover.Get() {
-				return style.Palette.Text.Alpha(.85)
-			}
+
 			return style.Palette.Text.Alpha(.55)
 		}
 		open.Style(style.Hover(style.Background(style.Palette.Text.Alpha(.06))))
@@ -429,11 +419,9 @@ func (e *Editor) outlineView(reserve, paneWidth float32, entries func()) {
 	}
 	panel.Children(func() {
 		close := ui.ButtonBase().Key("outline-close").Style(style.Width(28), style.Height(28)).Style(style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.AlignSelf(closeAlign), style.Cursor(style.CursorPointer)).Label(i18n.T("收起目录")).Tooltip(i18n.T("收起目录")).KeepFocus()
-		hover := hoverSignal(close)
+
 		color := func() style.Color {
-			if hover.Get() {
-				return style.Palette.Accent
-			}
+
 			return style.Palette.Text.Alpha(.55)
 		}
 		close.Style(style.Hover(style.Background(style.Palette.Text.Alpha(.06))))
@@ -555,7 +543,7 @@ func (e *Editor) activeOutlineHeading() int {
 	return active
 }
 
-// outlineRows builds the visible heading rows followed by the bookmarks.
+// outlineRows builds the visible heading rows.
 func (e *Editor) outlineRows() {
 	c := ui.Current()
 	t := c.Theme()
@@ -718,8 +706,7 @@ func (e *Editor) outlineRows() {
 				p.Fill(ui.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: 2}, style.Palette.Accent, 1)
 			}
 		})
-		e.bookmarkSection()
-		e.relatedCardsSection()
+
 	})
 }
 
@@ -786,11 +773,6 @@ func (e *Editor) outlineMathRow(item outlineItem, weight int) *outlineMathLayout
 	var spans []ui.Span
 	var objs []outlineMathObj
 	pos, visIdx := 0, 0
-	if number := e.layoutInputs.headingNumbers[item.id]; number != "" {
-		prefix := number + " "
-		spans = append(spans, ui.Span{Text: prefix})
-		visIdx = len(prefix)
-	}
 	for _, tok := range tokens {
 		box, err := tex.LayoutInline(tok.source, mathFontSize, e.mathMeasurer())
 		if err != nil {
@@ -873,3 +855,18 @@ func (e *Editor) paintOutlineMath(p *ui.Painter, r ui.Rect, om *outlineMathLayou
 		})
 	}
 }
+
+// 跳转和首次输入都以标题首行光标为准，避免长标题换行后再次滚动。
+func (e *Editor) centerCaret(r ui.Rect) float32 { return r.Y + r.H/2 - e.viewport/2 }
+func (e *Editor) headingTarget(y float32) float32 {
+	target := y - 24
+	if e.typewriter && e.viewport > 0 {
+		target = y - e.viewport/2
+		if r, _, ok := e.BoundsForRange(ui.TextInputRange{Start: e.Caret, End: e.Caret}); ok {
+			target = e.centerCaret(r)
+		}
+	}
+	return min(max(0, target), e.outlineState.scrollMax)
+}
+
+func (e *Editor) outlineHeadingLabel(item outlineItem) string { return item.text }

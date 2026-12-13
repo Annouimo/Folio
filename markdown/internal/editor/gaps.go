@@ -46,7 +46,7 @@ func (e *Editor) endParagraphRect() (ui.Rect, bool) {
 		}
 	}
 	switch b.Kind {
-	case "code", "raw", "math", "table", "columns", "image", "rule", "callout":
+	case "code", "raw", "math", "table", "image", "rule":
 		return ui.Rect{X: e.padding, Y: e.contentEnd + 6, W: e.bodyWidth(), H: 30}, true
 	}
 	return ui.Rect{}, false
@@ -97,7 +97,7 @@ func (e *Editor) insertEmptyParagraphAt(index int) {
 	e.UnmarkText()
 	e.clearBlocks()
 	e.tableSel = tableSelection{}
-	e.colorOpen = false
+
 	e.closeLangPicker()
 	e.Engine.InsertAt(index, document.NewBlock("paragraph", ""))
 	e.sync()

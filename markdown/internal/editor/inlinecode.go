@@ -54,7 +54,7 @@ func inUnclosedInlineCode(l document.Leaf, pos int) bool {
 			break
 		}
 		at += len(run.Text)
-		if run.Style.Code || run.Style.Kbd || run.Style.Link != "" || run.IsImage() {
+		if run.Style.Code || run.Style.Link != "" || run.IsImage() {
 			start = max(start, min(at, len(before)))
 		}
 	}

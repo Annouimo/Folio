@@ -79,15 +79,15 @@ func triggerBefore(before string) (trigger rune, at int, typed string, ok bool) 
 
 // watchComplete opens, fills or closes the list for what is typed before
 // a collapsed caret.
-func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem, docs func(string) []WikiItem) {
+func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem) {
 	m := &e.complete
 	wasOpen := m.open
 	m.open = false
-	if !e.focused || e.Anchor != e.Caret || e.mark != nil || e.slashOpen || e.wiki.open || e.ReadOnly {
+	if !e.focused || e.Anchor != e.Caret || e.mark != nil || e.slashOpen || e.ReadOnly {
 		return
 	}
 	leaf := e.Engine.LeafAt(e.Caret)
-	if k := leaf.Block.Kind; k == "code" || k == "raw" || k == "math" || e.Engine.CurrentStyle().Code || e.Engine.CurrentStyle().Kbd {
+	if k := leaf.Block.Kind; k == "code" || k == "raw" || k == "math" || e.Engine.CurrentStyle().Code {
 		return
 	}
 	text := leaf.Block.Text()
@@ -127,14 +127,7 @@ func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem, do
 			}
 		case '@':
 			m.items = mentionDates(now, typed)
-			if docs != nil && typed != "" {
-				for _, d := range docs(typed) {
-					m.items = append(m.items, completeItem{label: d.Name, hint: d.Hint, insert: "[[" + d.Name + "]]"})
-					if len(m.items) >= 8 {
-						break
-					}
-				}
-			}
+
 		}
 		m.index = 0
 		m.reveal = true
@@ -250,9 +243,9 @@ func (e *Editor) completeMenu(surface ui.Element) {
 						} else {
 							row.Style(s.Hover(s.Background(pal.hoverBg)))
 						}
-						hover := hoverSignal(row)
+
 						iconInk := func() s.Color {
-							if !selected && hover.Get() {
+							if !selected {
 								return pal.icon
 							}
 							return ic

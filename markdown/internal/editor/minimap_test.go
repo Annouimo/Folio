@@ -364,6 +364,24 @@ func TestMinimapShortEmptyAndTypewriterScale(t *testing.T) {
 	}
 }
 
+func TestMinimapVerticalResizeUpdatesScrollMaxImmediately(t *testing.T) {
+	e, tt := minimapTester(longMarkdown(25), true)
+	beforeMax := e.outlineState.scrollMax
+	tt.Resize(900, 420)
+	tt.Frame()
+	if e.outlineState.scrollMax <= beforeMax+200 {
+		t.Fatalf("vertical resize did not immediately update scrollMax: %v -> %v", beforeMax, e.outlineState.scrollMax)
+	}
+	miniRect, ok := tt.Find("文档小地图导航")
+	if !ok {
+		t.Fatal("minimap not found after vertical resize")
+	}
+	tt.ClickAt(ui.Point{X: miniRect.X + miniRect.W/2, Y: miniRect.Y + miniRect.H - 6})
+	if abs32(e.Scroll.Y()-e.outlineState.scrollMax) > 1 {
+		t.Fatalf("clicking bottom of minimap after vertical resize landed at %v, want %v", e.Scroll.Y(), e.outlineState.scrollMax)
+	}
+}
+
 func TestMinimapToggleDoesNotLeaveResizePending(t *testing.T) {
 	var b strings.Builder
 	prose := strings.Repeat("Long continuous prose spanning multiple wrapped lines so width changes reflow offscreen blocks too. ", 4)
@@ -392,23 +410,5 @@ func TestMinimapToggleDoesNotLeaveResizePending(t *testing.T) {
 	lastID := e.Doc.Blocks[len(e.Doc.Blocks)-1].ID
 	if cached, ok := e.cache[lastID]; !ok || cached.width != e.bodyWidth() {
 		t.Fatalf("offscreen block cache width = %v (ok=%v), want %v", cached.width, ok, e.bodyWidth())
-	}
-}
-
-func TestMinimapVerticalResizeUpdatesScrollMaxImmediately(t *testing.T) {
-	e, tt := minimapTester(longMarkdown(25), true)
-	beforeMax := e.outlineState.scrollMax
-	tt.Resize(900, 420)
-	tt.Frame()
-	if e.outlineState.scrollMax <= beforeMax+200 {
-		t.Fatalf("vertical resize did not immediately update scrollMax: %v -> %v", beforeMax, e.outlineState.scrollMax)
-	}
-	miniRect, ok := tt.Find("文档小地图导航")
-	if !ok {
-		t.Fatal("minimap not found after vertical resize")
-	}
-	tt.ClickAt(ui.Point{X: miniRect.X + miniRect.W/2, Y: miniRect.Y + miniRect.H - 6})
-	if abs32(e.Scroll.Y()-e.outlineState.scrollMax) > 1 {
-		t.Fatalf("clicking bottom of minimap after vertical resize landed at %v, want %v", e.Scroll.Y(), e.outlineState.scrollMax)
 	}
 }

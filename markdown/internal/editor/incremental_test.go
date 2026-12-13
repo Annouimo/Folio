@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"bytes"
 	"math"
 	"reflect"
 	"slices"
@@ -11,100 +10,6 @@ import (
 	"github.com/Annouimo/Folio/markdown/internal/document"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestIncrementalLayoutMatchesCompleteLayout(t *testing.T) {
-	for _, kind := range []string{"paragraph", "bullet", "numbered", "quote", "callout", "code", "heading", "section", "cell", "last-cell"} {
-		t.Run(kind, func(t *testing.T) {
-			e, tt := newTester("# Title\n\nfirst paragraph\n\n- parent\n  - child\n\n1. first\n2. second\n\n> quote\n\n> [!TIP]\n> callout\n\n```go\ncode\n```\n\n## Heading\n\n| A | B |\n|---|---|\n| a | b |\n\nafter")
-			tt.SetReduceMotion(true)
-			e.Engine.Insert(document.Columns())
-			for _, block := range e.Doc.Blocks {
-				if block.Kind == "table" {
-					e.Engine.MergeCells(block.ID, document.CellRange{Row0: 0, Col0: 0, Row1: 0, Col1: 1})
-				}
-			}
-			tt.Frame()
-			focus(e, tt)
-			var target document.Leaf
-			for _, leaf := range e.Doc.Leaves() {
-				if leaf.Block.Kind == kind || kind == "section" && leaf.Block.Kind == "heading" && leaf.Block.Level == 2 || kind == "last-cell" && leaf.Block.Kind == "cell" {
-					target = leaf
-					if kind != "last-cell" {
-						break
-					}
-				}
-			}
-			e.SetSelection(target.End, target.End)
-			tt.Frame()
-			check := func() {
-				t.Helper()
-				tt.Frame()
-				pixels := slices.Clone(tt.Image().Pix)
-				for i := range e.rows {
-					e.indexedRow(i)
-				}
-				rows := slices.Clone(e.rows)
-				height := e.height
-				decorations := slices.Clone(e.decorations)
-				handles := slices.Clone(e.handles)
-				folds := slices.Clone(e.foldButtons)
-				outline := slices.Clone(e.outline)
-				resizers := slices.Clone(e.resizers)
-				e.ready = false
-				e.invalidate()
-				tt.Frame()
-				if len(rows) != len(e.rows) || math.Abs(float64(height-e.height)) > .001 {
-					t.Fatal("incremental layout changed the document extent")
-				}
-				for i, row := range rows {
-					full := e.rows[i]
-					if row.leaf.Start != full.leaf.Start || row.leaf.End != full.leaf.End || row.leaf.ByteStart != full.leaf.ByteStart || row.leaf.ByteEnd != full.leaf.ByteEnd || math.Abs(float64(row.y-full.y)) > .001 || math.Abs(float64(row.rect.H-full.rect.H)) > .001 {
-						t.Fatalf("incremental row %d differs from complete layout", i)
-					}
-				}
-				if !equalLayout(decorations, e.decorations) || !equalLayout(handles, e.handles) || !equalLayout(folds, e.foldButtons) || !equalLayout(outline, e.outline) || !equalLayout(resizers, e.resizers) {
-					t.Fatalf("incremental controls differ: decorations=%v handles=%v folds=%v outline=%v resizers=%v", equalLayout(decorations, e.decorations), equalLayout(handles, e.handles), equalLayout(folds, e.foldButtons), equalLayout(outline, e.outline), equalLayout(resizers, e.resizers))
-				}
-				if !bytes.Equal(pixels, tt.Image().Pix) {
-					t.Fatal("incremental layout changed rendered pixels")
-				}
-				if e.wordCount() != countWords(e.Doc.PlainText()) {
-					t.Fatalf("incremental word count differs: got %d, want %d", e.wordCount(), countWords(e.Doc.PlainText()))
-				}
-			}
-			for _, text := range []string{"😀", strings.Repeat("中文 wrap ", 35), "\u2028next"} {
-				rows := &e.rows[0]
-				tt.Type(text)
-				if text == "😀" && (kind == "heading" || kind == "section" || kind == "cell" || kind == "last-cell") && rows != &e.rows[0] {
-					t.Fatal("text edit unexpectedly rebuilt unrelated rows")
-				}
-				// Bring the following merged table into view before comparing
-				// against a full layout, including its bars and cell rules.
-				for _, d := range e.decorations {
-					if d.kind == "table" {
-						e.Scroll.SetY(d.rect.Y - 50)
-						break
-					}
-				}
-				tt.Frame()
-				check()
-			}
-			tt.Key(ui.Cmd, ui.KeyZ)
-			check()
-			tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
-			check()
-			tt.Compose("候选", 2)
-			check()
-			tt.Type("中文")
-			check()
-			// Multiple edits without a frame must take the complete-layout path.
-			e.ReplaceText(nil, "one")
-			e.ReplaceText(nil, "two")
-			tt.Frame()
-			check()
-		})
-	}
-}
 
 // Translating float32 coordinates can round differently from rebuilding them
 // in document order. Subpixel tolerance still catches stale or missing geometry.

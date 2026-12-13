@@ -59,11 +59,11 @@ func (e *Editor) Snapshot() func() (string, error) {
 		if err := d.Validate(); err != nil {
 			return "", err
 		}
-		return editor.ExportMarkdown(d), nil
+		return editor.ExportChecked(d)
 	}
 }
 func (o Options) native() editor.Options {
-	x := editor.Options{Folio: true, Width: o.Width, Theme: o.Theme, FontFamily: o.Font, FontSize: o.Size,
+	x := editor.Options{Width: o.Width, Theme: o.Theme, FontFamily: o.Font, FontSize: o.Size,
 		ShowWordBadge: true, Typewriter: !o.NoTypewriter, Dim: o.Focus, AutoSpace: !o.NoSpacing,
 		NoAutoPair: o.NoPair, CodeNoWrap: o.NoWrap, NoCodeAutoFormat: o.NoFormat, CopyPlainText: o.PlainCopy,
 		OnDocumentChange: o.Changed, OpenLink: o.Link, LoadRawImage: o.Image}
@@ -79,8 +79,6 @@ func (o Options) native() editor.Options {
 	return x
 }
 
-// Folio 隐藏页首的添加图标、添加封面、添加元数据入口及其悬停占位。
-// 保留既有文档数据、段落手柄和块级菜单，避免影响正文排版和键盘编辑。
 func (e *Editor) View(o Options) {
 	x := o.native()
 	x.Outline, x.OutlineWidth = e.outline, e.outlineWidth

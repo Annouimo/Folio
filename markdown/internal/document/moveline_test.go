@@ -253,22 +253,7 @@ func TestMoveLinesInsideVerbatimBlocks(t *testing.T) {
 		t.Fatalf("single-line math block did not move up: %q", texts(e2))
 	}
 
-	// Whiteboard code block moves as a whole block rather than swapping internal lines.
-	d3 := New()
-	wb := NewBlock("code", "lineA\nlineB")
-	wb.Language = "excalidraw"
-	d3.Blocks = []*Block{NewBlock("paragraph", "top"), wb}
-	e3 := NewEngine(d3)
-	wl := e3.LeafAtIndex(1)
-	e3.SetSelection(wl.Start, wl.Start)
-	if !e3.MoveLines(-1) {
-		t.Fatal("whiteboard block move up failed")
-	}
-	if e3.Doc.Blocks[0].ID != wb.ID || wb.Text() != "lineA\nlineB" {
-		t.Fatalf("whiteboard block should move intact: blocks=%q text=%q", texts(e3), wb.Text())
-	}
 }
-
 func TestMoveLinesTableRowsHeaderProtectionAndMergedCells(t *testing.T) {
 	d := New()
 	tbl := DelimitedTable([][]string{
@@ -319,66 +304,6 @@ func TestMoveLinesTableRowsHeaderProtectionAndMergedCells(t *testing.T) {
 	}
 	if err := e.Doc.Validate(); err != nil {
 		t.Fatalf("table invalid after merged row move: %v", err)
-	}
-}
-
-func TestMoveLinesInColumnsBlockquoteAndReadOnly(t *testing.T) {
-	d := New()
-	cols := Columns()
-	cols.Children[0].Children = []*Block{NewBlock("paragraph", "c0a"), NewBlock("paragraph", "c0b")}
-	cols.Children[1].Children = []*Block{NewBlock("paragraph", "c1a")}
-	bq := &Block{ID: NewID(), Kind: "blockquote", Children: []*Block{
-		NewBlock("bullet", "q1"),
-		NewBlock("bullet", "q2"),
-	}}
-	d.Blocks = []*Block{cols, bq}
-	e := NewEngineOwned(d)
-
-	// Move c0b up within column 0.
-	c0b, _ := e.LeafByID(cols.Children[0].Children[1].ID)
-	e.SetSelection(c0b.Start+2, c0b.Start+2)
-	if !e.MoveLines(-1) {
-		t.Fatal("move inside column failed")
-	}
-	if got := blockTexts(cols.Children[0].Children); !slices.Equal(got, []string{"c0b", "c0a"}) {
-		t.Fatalf("column 0 after move = %q", got)
-	}
-	// Boundary stop at top of column 0.
-	if e.MoveLines(-1) {
-		t.Fatal("expected boundary stop at top of column 0")
-	}
-
-	// Selection spanning column 0 into column 1 moves the whole columns block down past bq.
-	c0First, _ := e.LeafByID(cols.Children[0].Children[0].ID)
-	c1First, _ := e.LeafByID(cols.Children[1].Children[0].ID)
-	e.SetSelection(c0First.Start, c1First.End)
-	if !e.MoveLines(1) {
-		t.Fatal("moving whole columns block down failed")
-	}
-	if e.Doc.Blocks[0].ID != bq.ID || e.Doc.Blocks[1].ID != cols.ID {
-		t.Fatalf("columns block did not move down past blockquote")
-	}
-
-	// Move q2 up inside blockquote.
-	q2, _ := e.LeafByID(bq.Children[1].ID)
-	e.SetSelection(q2.Start+1, q2.Start+1)
-	if !e.MoveLines(-1) {
-		t.Fatal("move inside blockquote failed")
-	}
-	if got := blockTexts(bq.Children); !slices.Equal(got, []string{"q2", "q1"}) {
-		t.Fatalf("blockquote after move = %q", got)
-	}
-
-	// ReadOnly refuses MoveLines cleanly.
-	e.ReadOnly = true
-	if e.MoveLines(1) {
-		t.Fatal("ReadOnly should refuse MoveLines")
-	}
-	if got := blockTexts(bq.Children); !slices.Equal(got, []string{"q2", "q1"}) {
-		t.Fatalf("ReadOnly mutated doc: %q", got)
-	}
-	if err := e.Doc.Validate(); err != nil {
-		t.Fatal(err)
 	}
 }
 

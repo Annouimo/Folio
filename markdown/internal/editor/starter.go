@@ -13,7 +13,7 @@ import (
 )
 
 // starterKinds are the starter's blocks, by kind, in order.
-var starterKinds = []string{"task", "bullet", "table", "callout", "code", "image", "columns", "whiteboard"}
+var starterKinds = []string{"task", "bullet", "table", "code", "image"}
 
 // Blank reports whether nothing is written but the title: the document is
 // an optional level 1 heading and at most one empty paragraph.

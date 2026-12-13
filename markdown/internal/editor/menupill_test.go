@@ -312,60 +312,6 @@ func TestGlassPopoverMenuSlidingPillSubmenuDimAndReduceMotion(t *testing.T) {
 	}
 }
 
-func TestGlassBodyContextMenuSlidingPillQuickStripAndSwatches(t *testing.T) {
-	e := New("Hello world paragraph")
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-
-		w := c.Size().Get().Width
-		View(e, Options{Width: w, Theme: c.Theme()})
-	}, 960, 680)
-	focus(e, tt)
-
-	start := ui.UTF16Len("Hello ")
-	end := ui.UTF16Len("Hello world")
-	e.SetSelection(start, end)
-	tt.Frame()
-	rect, _, ok := e.BoundsForRange(ui.TextInputRange{Start: start, End: start})
-	if !ok {
-		t.Fatal("missing bounds for selection")
-	}
-
-	tt.RightClickAt(ui.Point{X: rect.X + 4, Y: rect.Y + rect.H/2})
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-
-	boldR, ok1 := tt.Find("加粗")
-	italicR, ok2 := tt.Find("斜体")
-	copyR, ok3 := tt.Find("复制")
-	pasteR, ok4 := tt.Find("粘贴")
-	swatchR, ok5 := tt.Find("清除背景")
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
-		t.Fatalf("missing body context menu items: %v %v %v %v %v", ok1, ok2, ok3, ok4, ok5)
-	}
-
-	// Hover across quick-format strip (horizontal glide), then down to rows, then onto swatch dot (fade out).
-	tt.MoveTo(ui.Point{X: boldR.X + boldR.W/2, Y: boldR.Y + boldR.H/2})
-	tt.Advance(120 * time.Millisecond)
-	tt.Frame()
-	tt.MoveTo(ui.Point{X: italicR.X + italicR.W/2, Y: italicR.Y + italicR.H/2})
-	tt.Advance(120 * time.Millisecond)
-	tt.Frame()
-	tt.MoveTo(ui.Point{X: copyR.X + copyR.W/2, Y: copyR.Y + copyR.H/2})
-	tt.Advance(120 * time.Millisecond)
-	tt.Frame()
-	tt.MoveTo(ui.Point{X: pasteR.X + pasteR.W/2, Y: pasteR.Y + pasteR.H/2})
-	tt.Advance(120 * time.Millisecond)
-	tt.Frame()
-	// Hovering circular color swatch keeps menu open and fades pill out cleanly.
-	tt.MoveTo(ui.Point{X: swatchR.X + swatchR.W/2, Y: swatchR.Y + swatchR.H/2})
-	tt.Advance(120 * time.Millisecond)
-	tt.Frame()
-	if !e.ctxMenuOpen {
-		t.Fatal("expected body context menu to remain open while hovering swatch")
-	}
-}
-
 func TestGlassBodyContextMenuSubmenuParentDimming(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		name := "light"

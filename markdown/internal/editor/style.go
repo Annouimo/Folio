@@ -4,7 +4,7 @@ import (
 	"maps"
 
 	"github.com/Annouimo/Folio/markdown/internal/document"
-	"github.com/Annouimo/Folio/markdown/internal/wiki"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -57,11 +57,7 @@ type Page struct {
 	// Tints color the slash menu's row icons by block family: blue,
 	// indigo, green, orange, teal, yellow, wathet.
 	Tints map[string]s.Color
-	// TextColors and Highlights show the names of document.TextColors and
-	// document.TextHighlights.
-	TextColors, Highlights map[string]s.Color
-	// CellFills show the names of a cell's Background.
-	CellFills map[string]s.Color
+
 	// TagFill is the fill behind a #tag; Tags holds the space-harmonized badge slots.
 	TagFill s.Color
 	Tags    [TagPaletteSize]TagBadge
@@ -73,11 +69,10 @@ type Page struct {
 	MathBorder, MathShadow s.Color
 	// Covers are the two colors, top-left to bottom-right, of each of
 	// document.CoverGradients.
-	Covers     map[string][2]s.Color
-	CodeCard   CodeCardStyle
-	Tokens     CodeTokens
-	Callouts   map[string]Callout
-	Whiteboard WhiteboardStyle
+	Covers       map[string][2]s.Color
+	CodeCard     CodeCardStyle
+	Tokens       CodeTokens
+	DiagramTones map[string]DiagramTone
 
 	// Typography, table alignment and custom color tokens from style.json.
 	BoldWeight        int
@@ -89,30 +84,9 @@ type Page struct {
 	BoldText          s.Color
 	TableHeaderText   s.Color
 	TableStripe       s.Color
-	HighlightDefault  s.Color
-	InlineTexFill     s.Color
-	TexBlockFill      s.Color
-}
 
-// WhiteboardStyle holds the Excalidraw-inspired light/dark adaptive design
-// tokens for standalone and embedded hand-drawn whiteboards.
-type WhiteboardStyle struct {
-	Canvas       s.Color
-	Grid         s.Color
-	IslandFill   s.Color
-	IslandBorder s.Color
-	IslandShadow s.Color
-	ActiveFill   s.Color
-	ActiveInk    s.Color
-	Selection    s.Color
-	HandleFill   s.Color
-	Guide        s.Color
-	NoteFill     s.Color
-	NoteBorder   s.Color
-	FrameStroke  s.Color
-	FrameLabel   s.Color
-	Strokes      map[string]s.Color
-	Fills        map[string]s.Color
+	InlineTexFill s.Color
+	TexBlockFill  s.Color
 }
 
 // CodeCardStyle holds the ray.so-inspired window card, header chrome, dot,
@@ -147,8 +121,8 @@ type CodeTokens struct {
 	Constant, Decorator, Operator                    s.Color
 }
 
-// Callout is the look of a callout's tone.
-type Callout struct {
+// DiagramTone is a Mermaid shape palette.
+type DiagramTone struct {
 	Fill, Border, Icon s.Color
 }
 
@@ -201,9 +175,7 @@ func pageOf(p Page, t *ui.Theme) Page {
 	set(&p.OnScrim, s.RGBA(255, 255, 255, 1))
 	if p.Covers == nil {
 		p.Covers = map[string][2]s.Color{}
-		for i, name := range document.CoverGradients {
-			p.Covers[name] = [2]s.Color{t.Accent.Alpha(.2 + .1*float32(i%3)), t.Accent.Alpha(.5)}
-		}
+
 	}
 	set(&p.Tokens.Comment, t.TextMuted)
 	set(&p.Tokens.Keyword, t.Danger)
@@ -258,76 +230,16 @@ func pageOf(p Page, t *ui.Theme) Page {
 	set(&cc.DotClose, t.Danger)
 	set(&cc.DotMinimize, t.Warning)
 	set(&cc.DotExpand, t.Success)
-	if p.TextColors == nil {
-		p.TextColors = map[string]s.Color{"gray": t.TextMuted, "red": t.Danger, "orange": t.Warning, "yellow": t.Warning, "green": t.Success, "blue": t.Accent, "purple": t.Accent}
-	}
-	if p.Highlights == nil {
-		p.Highlights = map[string]s.Color{}
-		for name, c := range p.TextColors {
-			p.Highlights["light-"+name] = c.Alpha(.15)
-			p.Highlights[name] = c.Alpha(.35)
-		}
-		p.Highlights["medium-gray"] = t.TextMuted.Alpha(.25)
-		if p.HighlightDefault != zero {
-			p.Highlights["light-yellow"] = p.HighlightDefault
-		}
-	} else if p.HighlightDefault != zero {
-		if _, ok := p.Highlights["light-yellow"]; !ok {
-			p.Highlights["light-yellow"] = p.HighlightDefault
-		}
-	}
-	if p.CellFills == nil {
-		p.CellFills = map[string]s.Color{}
-		for name, c := range p.Highlights {
-			p.CellFills[name] = c.Alpha(.5)
-		}
-	}
-	if p.Callouts == nil {
-		p.Callouts = map[string]Callout{}
+	if p.DiagramTones == nil {
+		p.DiagramTones = map[string]DiagramTone{}
 	}
 	for _, tone := range []string{"", "green", "purple", "yellow", "red"} {
-		if _, ok := p.Callouts[tone]; !ok {
+		if _, ok := p.DiagramTones[tone]; !ok {
 			hue := map[string]s.Color{"": t.Accent, "green": t.Success, "purple": t.Accent, "yellow": t.Warning, "red": t.Danger}[tone]
-			p.Callouts[tone] = Callout{Fill: hue.Alpha(.08), Border: hue.Alpha(.25), Icon: hue}
+			p.DiagramTones[tone] = DiagramTone{Fill: hue.Alpha(.08), Border: hue.Alpha(.25), Icon: hue}
 		}
 	}
-	wb := &p.Whiteboard
-	set(&wb.Canvas, t.Background)
-	set(&wb.Grid, t.Text.Alpha(.09))
-	set(&wb.IslandFill, p.Popover)
-	set(&wb.IslandBorder, p.MathBorder)
-	set(&wb.IslandShadow, p.MathShadow)
-	set(&wb.ActiveFill, t.Accent.Alpha(.14))
-	set(&wb.ActiveInk, t.Accent)
-	set(&wb.Selection, t.Accent)
-	set(&wb.HandleFill, t.Background)
-	set(&wb.Guide, t.Danger)
-	set(&wb.NoteFill, p.Callouts["yellow"].Fill)
-	set(&wb.NoteBorder, p.Callouts["yellow"].Border)
-	set(&wb.FrameStroke, t.Border)
-	set(&wb.FrameLabel, p.Caption)
-	if wb.Strokes == nil {
-		wb.Strokes = map[string]s.Color{
-			"ink":    t.Text,
-			"gray":   t.TextMuted,
-			"red":    p.TextColors["red"],
-			"orange": p.TextColors["orange"],
-			"green":  p.TextColors["green"],
-			"blue":   p.TextColors["blue"],
-			"purple": p.TextColors["purple"],
-		}
-	}
-	if wb.Fills == nil {
-		wb.Fills = map[string]s.Color{
-			"ink":    t.Text.Alpha(.14),
-			"gray":   t.TextMuted.Alpha(.22),
-			"red":    p.Highlights["light-red"],
-			"orange": p.Highlights["light-orange"],
-			"green":  p.Highlights["light-green"],
-			"blue":   p.Highlights["light-blue"],
-			"purple": p.Highlights["light-purple"],
-		}
-	}
+
 	return p
 }
 
@@ -377,44 +289,19 @@ func samePage(a, b Page) bool {
 		a.BoldText == b.BoldText &&
 		a.TableHeaderText == b.TableHeaderText &&
 		a.TableStripe == b.TableStripe &&
-		a.HighlightDefault == b.HighlightDefault &&
+
 		a.CodeCard == b.CodeCard &&
 		a.Tokens == b.Tokens &&
 		maps.Equal(a.Tints, b.Tints) &&
-		maps.Equal(a.TextColors, b.TextColors) &&
-		maps.Equal(a.Highlights, b.Highlights) &&
-		maps.Equal(a.CellFills, b.CellFills) &&
-		maps.Equal(a.Covers, b.Covers) &&
-		maps.Equal(a.Callouts, b.Callouts) &&
-		sameWhiteboardStyle(a.Whiteboard, b.Whiteboard)
-}
 
-func sameWhiteboardStyle(a, b WhiteboardStyle) bool {
-	return a.Canvas == b.Canvas &&
-		a.Grid == b.Grid &&
-		a.IslandFill == b.IslandFill &&
-		a.IslandBorder == b.IslandBorder &&
-		a.IslandShadow == b.IslandShadow &&
-		a.ActiveFill == b.ActiveFill &&
-		a.ActiveInk == b.ActiveInk &&
-		a.Selection == b.Selection &&
-		a.HandleFill == b.HandleFill &&
-		a.Guide == b.Guide &&
-		a.NoteFill == b.NoteFill &&
-		a.NoteBorder == b.NoteBorder &&
-		a.FrameStroke == b.FrameStroke &&
-		a.FrameLabel == b.FrameLabel &&
-		maps.Equal(a.Strokes, b.Strokes) &&
-		maps.Equal(a.Fills, b.Fills)
+		maps.Equal(a.Covers, b.Covers) &&
+		maps.Equal(a.DiagramTones, b.DiagramTones)
 }
 
 // TagBadge returns the badge palette entry for tag name, falling back to the
 // theme accent when Tags was left unset.
 func (p Page) TagBadge(name string, t *ui.Theme) TagBadge {
-	b := p.Tags[wiki.TagSlot(name, TagPaletteSize)]
-	if b != (TagBadge{}) {
-		return b
-	}
+
 	fill := p.TagFill
 	if fill == (s.Color{}) && t != nil {
 		fill = t.Accent.Alpha(.1)
@@ -428,13 +315,10 @@ func (p Page) TagBadge(name string, t *ui.Theme) TagBadge {
 
 func clonePage(p Page) Page {
 	p.Tints = maps.Clone(p.Tints)
-	p.TextColors = maps.Clone(p.TextColors)
-	p.Highlights = maps.Clone(p.Highlights)
-	p.CellFills = maps.Clone(p.CellFills)
+
 	p.Covers = maps.Clone(p.Covers)
-	p.Callouts = maps.Clone(p.Callouts)
-	p.Whiteboard.Strokes = maps.Clone(p.Whiteboard.Strokes)
-	p.Whiteboard.Fills = maps.Clone(p.Whiteboard.Fills)
+	p.DiagramTones = maps.Clone(p.DiagramTones)
+
 	return p
 }
 

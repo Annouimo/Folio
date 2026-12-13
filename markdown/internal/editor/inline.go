@@ -45,10 +45,10 @@ type inlineObject struct {
 	hasImage          bool
 	rect              ui.Rect
 	scale             float32
-	script            bool
-	editing           bool
-	placeholder       bool
-	hasErr            bool
+
+	editing     bool
+	placeholder bool
+	hasErr      bool
 }
 
 type textLayout struct {
@@ -62,47 +62,17 @@ func inlineTokens(s string) []inlineToken {
 }
 
 func runDisallowsInlineToken(st document.Style) bool {
-	return st.Code || st.Kbd || st.Link != "" || st.NoMath
+	return st.Code || st.Link != "" || st.NoMath
 }
 
 func (e *Editor) inlineImageMetrics(img document.InlineImage, res ImageResource, font textlayout.Font, maxW float32) (w, h, descent float32, chip *textlayout.TextLayout) {
 	z := e.zoomFactor()
 	iw, ih := res.IntrinsicSize()
 	switch {
-	case res.HasVisual() && iw > 0 && ih > 0:
-		switch {
-		case img.Width > 0 && img.Height > 0:
-			w, h = img.Width*z, img.Height*z
-		case img.Width > 0:
-			w = img.Width * z
-			h = w * ih / iw
-		case img.Height > 0:
-			h = img.Height * z
-			w = h * iw / ih
-		default:
-			w, h = iw*z, ih*z
-		}
+	case (res.HasVisual() || res.Loading) && iw > 0 && ih > 0:
+		w, h = iw*z, ih*z
 	case res.Loading:
-		switch {
-		case img.Width > 0 && img.Height > 0:
-			w, h = img.Width*z, img.Height*z
-		case img.Width > 0 && iw > 0 && ih > 0:
-			w = img.Width * z
-			h = w * ih / iw
-		case img.Height > 0 && iw > 0 && ih > 0:
-			h = img.Height * z
-			w = h * iw / ih
-		case iw > 0 && ih > 0:
-			w, h = iw*z, ih*z
-		case img.Height > 0:
-			h = img.Height * z
-			w = max(h*2.2, 64*z)
-		case img.Width > 0:
-			w = img.Width * z
-			h = max(20*z, min(w*0.6, font.Size*1.4))
-		default:
-			w, h = 72*z, max(20*z, font.Size*1.25)
-		}
+		w, h = 72*z, max(20*z, font.Size*1.25)
 	default:
 		text := strings.TrimSpace(img.Alt)
 		if text == "" {
@@ -250,7 +220,7 @@ func tokenAllowed(b *document.Block, a, z int) bool {
 		return false
 	}
 	for _, r := range document.SliceRuns(b.Runs, a, z) {
-		if r.Style.Code || r.Style.Kbd || r.Style.Link != "" || r.Style.NoMath {
+		if r.Style.Code || r.Style.Link != "" || r.Style.NoMath {
 			return false
 		}
 	}
@@ -471,41 +441,6 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 		}
 		l.objects = append(l.objects, obj)
 	}
-	// Place each script grapheme at its shifted baseline and retain its native
-	// caret boundaries, marks and wrapping.
-	offset := 0
-	shifts := map[int]float32{}
-	for _, span := range spans {
-		n := document.Len(span.Text)
-		if style.Resolve(span.Style).BaselineShift() != 0 {
-			shift := style.Resolve(span.Style).BaselineShift()
-			span.Style = style.Of(span.Style, style.BaselineShift(0))
-
-			whole := textlayout.ShapeRichText([]ui.Span{span}, font.Style(), 0)
-			for a := 0; a < n; {
-				z := whole.NextBoundary(a)
-				if z <= a {
-					break
-				}
-				overlap := false
-				for _, o := range l.objects {
-					if offset+a < o.end && offset+z > o.start {
-						overlap = true
-						break
-					}
-				}
-				if !overlap {
-					part := span
-					part.Text = span.Text[document.ByteOffset(span.Text, a):document.ByteOffset(span.Text, z)]
-					label := textlayout.ShapeRichText([]ui.Span{part}, font.Style(), 0)
-					l.objects = append(l.objects, inlineObject{start: offset + a, end: offset + z, label: label, script: true, scale: 1})
-					shifts[offset+a] = shift
-				}
-				a = z
-			}
-		}
-		offset += n
-	}
 	sort.Slice(l.objects, func(i, j int) bool { return l.objects[i].start < l.objects[j].start })
 	var visible []ui.Span
 	pos, delta := 0, 0
@@ -533,13 +468,7 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 			w, h := o.label.Size()
 			span.ObjectWidth = w + 4
 			span.ObjectHeight = h + font.Size*.25
-			if o.script {
-				base := o.label.Lines()[0].Baseline
-				shift := shifts[o.start]
-				span.ObjectWidth = w
-				span.ObjectHeight = base + shift
-				span.ObjectDescent = max(0, h-base-shift)
-			}
+
 		}
 		visible = append(visible, sliceSpans(spans, pos, o.start)...)
 		visible = append(visible, span)
@@ -735,7 +664,7 @@ func (l *textLayout) Caret(at int) ui.Rect { return l.TextLayout.Caret(l.visual(
 func (l *textLayout) IndexAt(p ui.Point) int {
 	for _, o := range l.objects {
 		if p.X >= o.rect.X && p.X <= o.rect.X+o.rect.W && p.Y >= o.rect.Y && p.Y <= o.rect.Y+o.rect.H {
-			if o.script || o.hasImage {
+			if o.hasImage {
 				if p.X < o.rect.X+o.rect.W/2 {
 					return o.start
 				}
@@ -753,7 +682,7 @@ func (l *textLayout) SelectionRects(r ui.TextInputRange) []ui.Rect {
 
 func (l *textLayout) NextBoundary(at int) int {
 	for _, o := range l.objects {
-		if o.note == "" && !o.script {
+		if o.note == "" {
 			if at == o.start && o.end-o.start >= 2 {
 				return o.start + 1
 			}
@@ -767,7 +696,7 @@ func (l *textLayout) NextBoundary(at int) int {
 
 func (l *textLayout) PreviousBoundary(at int) int {
 	for _, o := range l.objects {
-		if o.note == "" && !o.script {
+		if o.note == "" {
 			if at == o.end && o.end-o.start >= 2 {
 				return o.end - 1
 			}
@@ -856,9 +785,7 @@ func (e *Editor) paintInline(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme) 
 				e.paintFormulaScaled(p, *o.box, x, y+o.box.Ascent*o.scale, o.scale, t)
 			}
 		} else {
-			if o.script {
-				o.label.Draw(p, x-2, y, t.Text)
-			} else {
+			{
 				o.label.Draw(p, x, y, t.Accent)
 			}
 		}
@@ -1250,7 +1177,7 @@ func (e *Editor) FollowFootnote() bool {
 				e.noteReturn, e.noteHasReturn = e.Caret, true
 				e.noteOriginID, e.noteOriginOffset = l.Block.ID, e.Caret-l.Start
 				e.FocusBlock(n.id)
-				e.flashBlock(e.LeafAt(e.Caret).Owner)
+
 				e.reveal = true
 				e.Focus()
 				return true
@@ -1291,7 +1218,7 @@ func (e *Editor) ReturnFootnote() bool {
 		}
 	}
 	e.SetSelection(e.noteReturn, e.noteReturn)
-	e.flashBlock(e.LeafAt(e.Caret).Owner)
+
 	e.noteHasReturn = false
 	e.reveal = true
 	e.Focus()

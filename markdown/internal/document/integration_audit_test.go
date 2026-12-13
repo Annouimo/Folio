@@ -5,47 +5,6 @@ import (
 	"testing"
 )
 
-func TestUnifiedV11MigrationAndCellBackgroundCompatibility(t *testing.T) {
-	// v4–v10 table cell backgrounds remain valid when migrating to v11.
-	v10TableJSON := `{
-		"format": "arcmd",
-		"version": 10,
-		"blocks": [{
-			"id": "t1",
-			"kind": "table",
-			"children": [{
-				"id": "r1",
-				"kind": "row",
-				"children": [{
-					"id": "c1",
-					"kind": "cell",
-					"background": "blue",
-					"runs": [{"text": "ok"}]
-				}]
-			}]
-		}]
-	}`
-	doc, err := Decode(v10TableJSON)
-	if err != nil {
-		t.Fatalf("v10 table cell background should migrate cleanly to v11: %v", err)
-	}
-	if doc.Version != CurrentVersion || doc.Blocks[0].Children[0].Children[0].Background != "blue" {
-		t.Fatalf("migrated doc = v%d bg=%q", doc.Version, doc.Blocks[0].Children[0].Children[0].Background)
-	}
-
-	// Pre-v11 documents smuggling v11-only fields (inline image, ImageHeight, or text block Background) must be rejected.
-	invalidV10Cases := []string{
-		`{"format":"arcmd","version":10,"blocks":[{"id":"p1","kind":"paragraph","background":"blue","runs":[{"text":"x"}]}]}`,
-		`{"format":"arcmd","version":10,"blocks":[{"id":"i1","kind":"image","url":"a.png","imageHeight":40,"runs":[{"text":""}]}]}`,
-		`{"format":"arcmd","version":10,"blocks":[{"id":"p2","kind":"paragraph","runs":[{"text":"\ufffc","image":{"url":"a.svg"}}]}]}`,
-	}
-	for i, raw := range invalidV10Cases {
-		if _, err := Decode(raw); err == nil {
-			t.Fatalf("case %d: expected pre-v11 rejection for v11 feature, got nil", i)
-		}
-	}
-}
-
 func TestVisiblePlainTextAndPasteInlineImagesIntoCellAndCode(t *testing.T) {
 	frag := New()
 	p1 := NewBlock("paragraph", "")
@@ -91,7 +50,7 @@ func TestVisiblePlainTextAndPasteInlineImagesIntoCellAndCode(t *testing.T) {
 	singleFrag := New()
 	singleFrag.Blocks = []*Block{p1.Clone()}
 	codeEng := NewEngine(&Document{
-		Format:  "arcmd",
+		Format:  "folio",
 		Version: CurrentVersion,
 		Blocks:  []*Block{NewBlock("code", "prefix ")},
 	})

@@ -65,22 +65,6 @@ func Expand(table *Block, r CellRange) CellRange {
 	}
 }
 
-// SetCellBackground fills the cells of r in table id; "" clears.
-func (e *Engine) SetCellBackground(id string, r CellRange, name string) {
-	e.Edit(func() {
-		table := e.table(id)
-		if table == nil {
-			return
-		}
-		for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
-			row := table.Children[ri]
-			for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
-				row.Children[ci].Background = name
-			}
-		}
-	})
-}
-
 // MergeCells merges r, grown over merged cells it crosses, into its top
 // left cell; their texts join on separate lines.
 func (e *Engine) MergeCells(id string, r CellRange) {
@@ -234,7 +218,7 @@ func shiftSpans(table *Block, rows bool, at, delta int) {
 					next = row.Children[ci+1]
 				}
 				if next != nil {
-					next.Runs, next.Background = cell.Runs, cell.Background
+					next.Runs = cell.Runs
 					next.ColSpan, next.RowSpan = cell.ColSpan, cell.RowSpan
 					if rows {
 						next.RowSpan = length - 1

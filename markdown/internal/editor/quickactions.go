@@ -107,7 +107,7 @@ func (e *Editor) InsertColumnsBlock() {
 	e.UnmarkText()
 	e.clearBlocks()
 	e.slashOpen = false
-	e.Engine.Insert(document.Columns())
+
 	e.sync()
 	e.RequestFocus, e.reveal = true, true
 }
@@ -125,32 +125,11 @@ func (e *Editor) InsertToggleBlock() {
 		leaf := e.Engine.LeafAt(e.Caret)
 		if leaf.Block.Kind == "paragraph" {
 			e.Engine.SetKind("toggle", 0)
-			e.Engine.OpenToggle(leaf.Block.ID)
+
 		} else {
 			b := document.NewBlock("toggle", "")
 			e.Engine.Insert(b)
-			e.Engine.OpenToggle(b.ID)
-		}
-	})
-	e.sync()
-	e.RequestFocus, e.reveal = true, true
-}
 
-// InsertCalloutBlock turns a paragraph or quote into a callout block, or
-// inserts a new callout block after the current block, as one undo step.
-func (e *Editor) InsertCalloutBlock() {
-	if e.ReadOnly {
-		return
-	}
-	e.UnmarkText()
-	e.clearBlocks()
-	e.slashOpen = false
-	e.Engine.Edit(func() {
-		leaf := e.Engine.LeafAt(e.Caret)
-		if leaf.Block.Kind == "paragraph" || leaf.Block.Kind == "quote" {
-			e.Engine.SetKind("callout", 0)
-		} else {
-			e.Engine.Insert(document.NewBlock("callout", ""))
 		}
 	})
 	e.sync()
@@ -174,48 +153,6 @@ func (e *Editor) SetBlockKind(kind string, level int) {
 		e.Engine.SetBlocksKind(e.BlockSelection(), kind, level)
 	} else {
 		e.Engine.SetKind(kind, level)
-	}
-	e.sync()
-	e.RequestFocus, e.reveal = true, true
-}
-
-// ToggleQuickAnnotation toggles the active/last hand-drawn annotation on a
-// non-empty selection (defaulting to "wavy"), opens the mark popover when a
-// collapsed caret rests on annotated text, or toggles the typing annotation.
-func (e *Editor) ToggleQuickAnnotation() {
-	if e.ReadOnly {
-		return
-	}
-	e.UnmarkText()
-	e.clearBlocks()
-	variant := e.lastAnnotation
-	if variant == "" {
-		variant = "wavy"
-	}
-	sel := e.Selection().Range
-	if sel.Start != sel.End {
-		if e.Engine.CurrentStyle().Annotation != "" {
-			e.Annotate("", "")
-		} else {
-			e.Annotate(variant, e.lastAnnotationColor)
-		}
-		e.sync()
-		e.RequestFocus, e.reveal = true, true
-		return
-	}
-	if _, ok := e.annotationAt(sel.Start); ok {
-		if e.markPop.open {
-			e.markPop = markPopover{}
-		} else {
-			e.openMarkPopover(sel.Start)
-		}
-		e.RequestFocus, e.reveal = true, true
-		return
-	}
-	if e.Engine.CurrentStyle().Annotation != "" {
-		e.Annotate("", "")
-	} else {
-		e.Annotate(variant, e.lastAnnotationColor)
 	}
 	e.sync()
 	e.RequestFocus, e.reveal = true, true

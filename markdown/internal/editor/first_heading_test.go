@@ -2,13 +2,13 @@ package editor
 
 import (
 	"fmt"
-	"io"
+
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Annouimo/Folio/markdown/internal/document"
-	"github.com/Annouimo/Folio/markdown/internal/pdf"
+
 	mystyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -314,84 +314,6 @@ func TestFirstHeadingAllConversionPaths(t *testing.T) {
 
 func (e *Editor) TypeTextPlaceholderHelper(s string) {
 	e.ReplaceText(nil, s)
-}
-
-func TestOutlineSectionMoveMindMapAndExportWithFirstH2(t *testing.T) {
-	// 1. Single H2 at Blocks[0] shows the outline!
-	single := New("## 美剧\n\n绝命毒师\n")
-	open := true
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-
-		w := c.Size().Get().Width
-		View(single, Options{Width: w, Theme: c.Theme(), Outline: open, SetOutline: func(o bool) { open = o }})
-	}, 1280, 600)
-	tt.Frame()
-	if !single.hasHeadings() || !single.OutlineOpen() || !tt.HasText("跳到 美剧") {
-		t.Fatalf("single H2 doc did not show outline: has=%v open=%v outline=%+v", single.hasHeadings(), single.OutlineOpen(), single.outline)
-	}
-
-	// 2. Multiple H2 sections starting at Blocks[0] allow MoveSectionAtCaret up/down across index 0!
-	multi := New("## 美剧\n\n绝命毒师\n\n## 电影\n\n盗梦空间\n")
-	// Place caret in second H2 ("电影") and move it up before index 0 ("美剧").
-	for _, leaf := range multi.Doc.Leaves() {
-		if leaf.Block.Text() == "电影" {
-			multi.SetSelection(leaf.Start, leaf.Start)
-			break
-		}
-	}
-	multi.MoveSectionAtCaret(-1)
-	var texts []string
-	for _, b := range multi.Doc.Blocks {
-		if b.Text() != "" {
-			texts = append(texts, b.Text())
-		}
-	}
-	want := []string{"电影", "盗梦空间", "美剧", "绝命毒师"}
-	if !slices.Equal(texts, want) {
-		t.Fatalf("MoveSectionAtCaret(-1) to index 0 = %q, want %q", texts, want)
-	}
-	// Now caret is in "电影" at index 0; moving down (+1) moves it back after "美剧"!
-	multi.MoveSectionAtCaret(1)
-	texts = nil
-	for _, b := range multi.Doc.Blocks {
-		if b.Text() != "" {
-			texts = append(texts, b.Text())
-		}
-	}
-	wantOrig := []string{"美剧", "绝命毒师", "电影", "盗梦空间"}
-	if !slices.Equal(texts, wantOrig) {
-		t.Fatalf("MoveSectionAtCaret(+1) from index 0 = %q, want %q", texts, wantOrig)
-	}
-
-	// 3. MindMap keeps sibling H2s at depth 0 under DocTitle instead of promoting Blocks[0] H2 to root!
-	mm := &MindMap{}
-	mm.sync(multi, Options{Theme: ui.LightTheme(), DocTitle: "片单"})
-	if mm.title.Text != "片单" {
-		t.Fatalf("MindMap root title = %q, want 片单", mm.title.Text)
-	}
-	var h2Depths []int
-	for _, it := range mm.items {
-		if it.Text == "美剧" || it.Text == "电影" {
-			h2Depths = append(h2Depths, it.Depth)
-		}
-	}
-	if !slices.Equal(h2Depths, []int{0, 0}) {
-		t.Fatalf("MindMap H2 depths = %v, want [0 0]", h2Depths)
-	}
-
-	// 4. HTML & Vector PDF export preserve H2 tag, level, and 22px metrics.
-	htmlOut := ExportHTML(single.Doc)
-	if !strings.Contains(htmlOut, "<h2>美剧</h2>") || strings.Contains(htmlOut, "<h1>") {
-		t.Fatalf("ExportHTML should emit <h2>美剧</h2>, got: %s", htmlOut)
-	}
-	outlines := single.ExportOutlines([]float32{0}, 1123, 48, 842)
-	if len(outlines) != 1 || outlines[0].Title != "美剧" || outlines[0].Level != 2 {
-		t.Fatalf("ExportOutlines = %+v, want single level-2 美剧", outlines)
-	}
-	pw := pdf.NewWriter(io.Discard, "test")
-	vp := pw.NewVectorPage(595, 842)
-	single.ExportVectorPage(vp, Options{Width: 794, Theme: ui.LightTheme()}, 0, 1000, 0, 1, []float32{0}, 794, 1123, 48)
 }
 
 func TestHeadingMixedBoldEmojiSelectionToggle(t *testing.T) {

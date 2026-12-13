@@ -149,13 +149,11 @@ func (e *Engine) SetBlocksKind(ids []string, kind string, level int) {
 		for _, i := range set {
 			b := e.Doc.Blocks[i]
 			switch b.Kind {
-			case "paragraph", "heading", "quote", "bullet", "numbered", "task", "code", "callout", "toggle":
+			case "paragraph", "heading", "quote", "bullet", "numbered", "task", "code":
 			default:
 				continue
 			}
-			if kind == "code" && b.Kind == "callout" || kind == "callout" && b.Kind == "code" {
-				continue
-			}
+
 			e.setBlockKind(b, kind, level)
 			if kind != "heading" {
 				b.Level = 0
@@ -173,26 +171,8 @@ func (e *Engine) IndentBlocks(ids []string, delta int) {
 	e.Edit(func() {
 		for _, i := range set {
 			b := e.Doc.Blocks[i]
-			b.Indent = max(0, min(12, b.Indent+delta))
-		}
-	})
-}
-
-// SetBlocksBackground fills the supported text blocks among ids with
-// background (one of TextHighlights, or "" to clear) as one history step.
-func (e *Engine) SetBlocksBackground(ids []string, background string) {
-	if background != "" && !oneOf(background, TextHighlights) {
-		return
-	}
-	set := e.exactSet(ids)
-	if len(set) == 0 {
-		return
-	}
-	e.Edit(func() {
-		for _, i := range set {
-			b := e.Doc.Blocks[i]
-			if AllowsBlockBackground(b.Kind) {
-				b.Background = background
+			if isListKind(b.Kind) {
+				b.Indent = max(0, min(12, b.Indent+delta))
 			}
 		}
 	})

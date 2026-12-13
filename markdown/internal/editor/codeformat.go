@@ -32,7 +32,7 @@ const (
 
 func codeFormatKindOf(language string) codeFormatKind {
 	switch strings.ToLower(strings.TrimSpace(language)) {
-	case "", "plain", "plaintext", "text", "txt", "mermaid", "excalidraw", "whiteboard":
+	case "", "plain", "plaintext", "text", "txt", "mermaid":
 		return fmtNone
 	case "go", "golang":
 		return fmtGo

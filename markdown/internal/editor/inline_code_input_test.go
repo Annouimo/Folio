@@ -118,7 +118,6 @@ func TestBacktickBeforeExistingInlineCodeStaysInProse(t *testing.T) {
 func TestInlineCodeLiteralInput(t *testing.T) {
 	for _, tc := range []struct{ name, markdown, text string }{
 		{"code block", "```go\nx\n```", "x"},
-		{"keycap", "<kbd>x</kbd>", "x"},
 		{"escaped opener", "", "\\"},
 		{"longer fence", "", "`"},
 	} {

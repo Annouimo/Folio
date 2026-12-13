@@ -559,6 +559,8 @@ func TestPasteIntegralMarkdown(t *testing.T) {
 }
 
 func TestCopySingleMathBlock(t *testing.T) {
+	simulatePasteboard(t)
+
 	e, tt := newTester(integralMarkdown + "\n\nDestination")
 	focus(e, tt)
 	e.SetSelection(0, ui.UTF16Len(integralSource))

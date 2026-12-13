@@ -434,30 +434,8 @@ func glassMenuSeparator(pal glassMenuPalette) {
 	ui.Box().Style(s.Height(1), s.Margin(3, 6), s.Background(pal.sep), s.NoShrink(true))
 }
 
-func glassSwatchDotColor(name string, pal glassMenuPalette, pg Page) (fill, checkInk, border s.Color) {
-	white := s.RGB(255, 255, 255)
-	darkInk := s.RGB(28, 30, 36)
-	if name == "" {
-		if pal.dark {
-
-			return s.RGBA(206, 210, 218, 0.88), darkInk, white.Alpha(0.24)
-		}
-		return s.RGBA(220, 224, 232, 0.95), darkInk, s.RGBA(15, 23, 42, 0.16)
-	}
-	base := pg.TextColors[name]
-	if base.A == 0 {
-		base = pg.CellFills[name]
-	}
-	if pal.dark {
-		fill = base.Mix(white, 0.34)
-		return fill, darkInk, white.Alpha(0.16)
-	}
-	fill = base.Mix(white, 0.40)
-	return fill, darkInk, s.RGBA(15, 23, 42, 0.14)
-}
-
 func blockSupportsInlineFormat(b *document.Block) bool {
-	if b == nil || literalBlock(b.Kind) || b.Kind == "rule" || isAtomicVisualBlock(b) {
+	if b == nil || literalBlock(b.Kind) || b.Kind == "rule" {
 		return false
 	}
 	return true
@@ -496,12 +474,10 @@ func (e *Editor) closeTransientPopupsForContextMenu() {
 	e.slashOpen = false
 	e.resetSlashSub()
 	e.linkOpen = false
-	e.annotatePanel = false
-	e.selTurnOpen, e.selAlignOpen = false, false
-	e.colorOpen, e.listNumOpen = false, false
+
+	e.listNumOpen = false
 	e.closeLangPicker()
-	e.cellFillOpen = false
-	e.markPop = markPopover{}
+
 }
 
 type glassBodySubKey struct{}
@@ -585,32 +561,7 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 		hasSelection := e.Anchor != e.Caret || len(e.blocks.ids) > 0
 		noContent := e.Len() == 0 && len(e.blocks.ids) == 0
 
-		// Resolve block background target: multi-block selection or caret block.
-		var bgSupported bool
-		var currentBg string
-		var bgBlockID string
 		blockIDs := e.BlockSelection()
-		if !e.ReadOnly {
-			if len(blockIDs) > 0 {
-				bgSupported, currentBg = e.blocksBackgroundState(blockIDs)
-			} else {
-				leaf := e.Engine.LeafAt(e.Caret)
-				if leaf.Block != nil && document.AllowsBlockBackground(leaf.Block.Kind) {
-					bgSupported = true
-					currentBg = leaf.Block.Background
-					bgBlockID = leaf.Block.ID
-				}
-			}
-		}
-
-		var bmTarget *document.Block
-		var bmMarked bool
-		if e.bookmarks.toggle != nil {
-			bmTarget = e.BookmarkTarget()
-			if bmTarget != nil {
-				_, bmMarked = e.bookmarks.marks[bmTarget.ID]
-			}
-		}
 
 		mainPill := NewGlassMenuPanel(panel, contextMenuRadius)
 		styleGlassMenuPanel(panel, contextMenuWidth, pal, func(p *ui.Painter, r ui.Rect) { mainPill.Paint(p, r, pal.highlight) })
@@ -704,35 +655,6 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					o.ReloadImage(src)
 				})
 			}
-			if !e.ReadOnly && hasVisual {
-				hasViewGroup = true
-
-				submenu(iconFit, i18n.T("调整大小"), func(m *ui.MenuParts) {
-					for _, sz := range []struct {
-						label string
-						w     float32
-					}{
-						{i18n.T("原始尺寸"), 0},
-						{i18n.T("宽 64px"), 64},
-						{i18n.T("宽 120px"), 120},
-						{i18n.T("宽 240px"), 240},
-						{i18n.T("宽 400px"), 400},
-					} {
-						checked := false
-						if sz.w == 0 {
-							checked = liveImg.Width == 0 && liveImg.Height == 0
-						} else {
-							checked = liveImg.Width == sz.w && liveImg.Height == 0
-						}
-						it, _ := menuRowOpts(m.Item(), nil, sz.label, bodyMenuRowOpts{checked: checked})
-						it.OnClick(func() {
-							e.Engine.SetInlineImageSize(imgCtx.at, sz.w, 0)
-							e.ready = false
-							e.sync()
-						})
-					}
-				})
-			}
 
 			// 2. Copy & export.
 			absPath := ""
@@ -776,12 +698,6 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					saveIt, _ := menuRow(m.Item(), iconDownload, s.Color{}, i18n.T("另存为…"), "", false, false)
 					saveIt.OnClick(func() {
 						o.SaveImageAs(src)
-					})
-				}
-				if o.CreateCard != nil && src != "" {
-					cardIt, _ := menuRow(m.Item(), iconLayers, s.Color{}, i18n.T("创建知识卡片"), "", false, false)
-					cardIt.OnClick(func() {
-						o.CreateCard("", src, "")
 					})
 				}
 			}
@@ -957,10 +873,7 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					e.Wrap("*")
 					e.Focus()
 				})
-				quickBtn("underline", i18n.T("下划线"), formatTip(i18n.T("下划线"), "underline"), iconUnderline, style.Underline, true, func() {
-					e.Wrap("_")
-					e.Focus()
-				})
+
 				quickBtn("strike", i18n.T("删除线"), formatTip(i18n.T("删除线"), "strike"), iconStrike, style.Strike, true, func() {
 					e.Wrap("~~")
 					e.Focus()
@@ -1034,99 +947,10 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 			}
 		}
 
-		if o.CreateCard != nil {
+		if !e.ReadOnly {
 			glassMenuSeparator(pal)
-			cardItem, _ := menuRow(m.Item(), iconLayers, s.Color{}, i18n.T("创建知识卡片"), "", false, false)
-			cardItem.OnClick(func() {
-				body, blockID := e.CardSelectionMarkdown()
-				o.CreateCard(body, "", blockID)
-			})
-		}
-
-		if o.OnAskAssistant != nil {
-			glassMenuSeparator(pal)
-			selText := e.SelectedText()
-
-			if strings.TrimSpace(selText) != "" {
-				submenu(iconLaser, i18n.T("交给助手"), func(m *ui.MenuParts) {
-					addAssist := func(action, label string, icon *ui.SVG) {
-						it, _ := menuRow(m.Item(), icon, s.Color{}, label, "", false, false)
-						it.OnClick(func() {
-							o.OnAskAssistant(action, selText)
-						})
-					}
-					addAssist("polish", i18n.T("润色选区"), iconLaser)
-					addAssist("rewrite", i18n.T("改写表达"), iconPencil)
-					addAssist("translate", i18n.T("翻译选区"), iconGlobe)
-					addAssist("summarize", i18n.T("总结选区"), iconFileDoc)
-					glassMenuSeparator(pal)
-					addAssist("ask", i18n.T("向助手提问…"), iconMessageCircle)
-
-				})
-			} else {
-				askItem, _ := menuRow(m.Item(), iconLaser, s.Color{}, i18n.T("向助手提问…"), "", false, false)
-				askItem.OnClick(func() {
-					o.OnAskAssistant("ask", "")
-				})
-			}
-		}
-
-		if bmTarget != nil || !e.ReadOnly {
-			glassMenuSeparator(pal)
-
-			// Bookmark toggle for the target block (also available on locked read-only pages).
-			if bmTarget != nil {
-				bmIcon := iconBookmark
-				bmColor := s.Color{}
-				bmLabel := i18n.T("添加书签")
-				if bmMarked {
-					bmIcon = iconBookmarkFilled
-					bmColor = pal.accent
-					bmLabel = i18n.T("移除书签")
-				}
-				bm, _ := menuRow(m.Item(), bmIcon, bmColor, bmLabel, e.bookmarks.key, false, false)
-				bm.OnClick(func() {
-					e.bookmarks.toggle(bmTarget.ID)
-					e.Focus()
-				})
-			}
 
 			if !e.ReadOnly {
-				// Inline circular block background color swatches (KeepOpen for live glass preview).
-				if bgSupported {
-					m.Group(func(row ui.Element) {
-						row.Label(i18n.T("块背景色")).Style(s.Padding(4, 6)).Style(s.Justify(s.SpaceBetween)).Style(s.Align(s.Center))
-						selectedName := ui.NewSignal(currentBg)
-						for _, name := range contextBgSwatches {
-							label := i18n.T("清除背景")
-							if name != "" {
-								label = i18n.T("块背景色：") + ColorName(name, true)
-							}
-
-							dot := m.RadioItem(selectedName, name).KeepOpen().Style(s.Width(24), s.Height(24)).Style(s.Radius(12)).Style(s.Align(s.Center), s.Justify(s.Center)).
-								Label(label).Tooltip(strings.TrimPrefix(label, i18n.T("块背景色："))).Style(s.Cursor(s.CursorPointer))
-							fill, checkInk, border := glassSwatchDotColor(name, pal, e.page)
-							dot.Style(s.Focused(s.BorderWidth(1.5), s.BorderColor(pal.accent)))
-							dot.Style(s.When(func() bool { return selectedName.Get() == name }, s.BorderWidth(1.5), s.BorderColor(pal.ringColor)))
-							dot.Children(func() {
-								circle := ui.Box().Style(s.Width(18), s.Height(18)).Style(s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(fill), s.BorderWidth(0.75), s.BorderColor(border))
-								circle.Children(func() {
-									ui.Show(func() bool { return selectedName.Get() == name }, func() {
-										ui.Icon(iconCheck).Style(s.FontSize(11), s.TextColor(checkInk))
-									})
-								})
-							})
-							dot.OnClick(func() {
-								if len(blockIDs) > 0 {
-									e.Engine.SetBlocksBackground(blockIDs, name)
-								} else if bgBlockID != "" {
-									e.Engine.SetBlockBackground(bgBlockID, name)
-								}
-								e.sync()
-							})
-						}
-					})
-				}
 
 				// Insert submenu with softly tinted Lucide icons.
 				submenu(iconSquarePlus, i18n.T("插入元素"), func(m *ui.MenuParts) {
@@ -1153,9 +977,6 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					})
 					addInsert(i18n.T("公式"), "$$", iconSigma, "teal", func() {
 						e.Engine.Insert(document.NewBlock("math", ""))
-					})
-					addInsert(i18n.T("高亮块"), "", iconBulb, "orange", func() {
-						e.Engine.Insert(document.NewBlock("callout", ""))
 					})
 					addInsert(i18n.T("引用"), "> 空格", iconQuote, "blue", func() {
 						e.Engine.Insert(document.NewBlock("quote", ""))

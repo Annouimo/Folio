@@ -135,7 +135,7 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.pointerInside = false
 		ed.pointer = ui.Point{X: -1e6, Y: -1e6}
 		ed.hoverID = ""
-		ed.boardHoverID = ""
+
 		ed.dragID = ""
 		ed.dragActive = false
 		ed.dragging = false
@@ -144,53 +144,30 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.clearBlocks()
 		ed.ctxMenuOpen = false
 		ed.menuOpen = false
-		ed.colorOpen = false
+
 		ed.closeLangPicker()
-		ed.selTurnOpen = false
-		ed.selAlignOpen = false
 		ed.imageCaptionID = ""
-		ed.imageResize = imageResize{}
+
 		ed.mathEditing = ""
 		ed.mermaidEditing = ""
 		ed.inlineEditing = ""
-		ed.boardEditing = ""
-		ed.pdfBrowsing = ""
-		ed.bookBrowsing = ""
-		ed.boardModalID = ""
-		ed.pdfModalID = ""
-		ed.bookModalID = ""
+
 		ed.codeNoWrap = eo.CodeNoWrap
 		ed.codeMaxHeight = eo.CodeMaxHeight
 		ed.imageMaxHeight = eo.ImageMaxHeight
-		ed.hideFrontmatter = eo.HideFrontmatter
+
 		ed.loadImage = eo.LoadImage
 		ed.probeImage = eo.ProbeImage
 		ed.loadRawImage = eo.LoadRawImage
-		ed.loadWhiteboard = eo.LoadWhiteboard
-		ed.loadPDF = eo.LoadPDF
-		ed.loadNoteSection = eo.LoadNoteSection
-		ed.loadBook = eo.LoadBook
-		ed.loadDatabase = eo.LoadDatabase
-		ed.databaseSnapshot = eo.DatabaseSnapshot
-		ed.loadBookExternalImg = eo.LoadBookExternalImg
+
 		ed.page = pageOf(eo.Page, theme)
 		ed.layout(eo)
 	}, 1, 1, scale)
 
 	docEnd := max(float32(1), ed.contentEnd)
-	if ch := ed.header.coverRect.Y + ed.header.coverRect.H; ch > docEnd {
-		docEnd = ch
-	}
-	if ih := ed.header.iconRect.Y + ed.header.iconRect.H; ih > docEnd {
-		docEnd = ih
-	}
 
-	hasCover := ed.Doc.Cover != ""
 	padTop0 := max(0, opts.MarginTop)
-	if hasCover {
-		// Cover banner starts at Y=0 in layoutHeader; keep it flush against the top edge.
-		padTop0 = 0
-	}
+
 	splitPadTop := pageTop
 	if opts.MarginTop > 0 {
 		splitPadTop += opts.MarginTop
@@ -283,7 +260,7 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 
 func collectLongImageCuts(ed *Editor, scale float32) []float32 {
 	var raw []float32
-	hasHeaderVisual := ed.Doc != nil && (ed.Doc.Cover != "" || ed.Doc.Icon != "")
+	hasHeaderVisual := ed.Doc != nil
 
 	var walk func(current *Editor, offset float32, isRoot bool)
 	walk = func(current *Editor, offset float32, isRoot bool) {
@@ -294,13 +271,9 @@ func collectLongImageCuts(ed *Editor, scale float32) []float32 {
 			raw = append(raw, snapCutToPixel(offset+handle.top-4, scale))
 		}
 		for _, r := range current.rows {
-			if r.noteSection != nil && r.noteSection.editor != nil {
-				walk(r.noteSection.editor, offset+r.rect.Y+36, false)
-				continue
-			}
-			if r.layout == nil || r.noteSection != nil || r.leaf.Block.ID != r.leaf.Owner ||
-				r.picture != nil || r.math != nil || (r.mermaid != nil && r.mermaidHidden) ||
-				isWhiteboardBlock(r.leaf.Block) || r.boardEmbed || r.pdfEmbed || r.bookEmbed || r.dbEmbed {
+
+			if r.layout == nil || r.leaf.Block.ID != r.leaf.Owner ||
+				r.picture != nil || r.math != nil || (r.mermaid != nil && r.mermaidHidden) {
 				continue
 			}
 			lines := r.layout.Lines()

@@ -285,10 +285,6 @@ func TestListNumNestedMathEditing(t *testing.T) {
 	if !strings.Contains(saved, "     $$\n     "+formula+"\n     $$") || !strings.Contains(saved, "2. 第二项!") {
 		t.Fatalf("edited Markdown lost the formula's nesting or numbering:\n%s", saved)
 	}
-	if html := ExportHTML(ImportMarkdown(saved)); !strings.Contains(html, "<ol><li>第一项<ul><li>子项说明：<pre>") ||
-		!strings.Contains(html, "</pre></li></ul></li><li>第二项!</li></ol>") {
-		t.Fatalf("unexpected HTML after reopening edited Markdown:\n%s", html)
-	}
 	tt.Key(ui.Cmd, ui.KeyZ)
 	tt.Frame()
 	if got := ExportMarkdown(e.Doc); got != source {
@@ -346,9 +342,6 @@ func TestListNumMathBoundaries(t *testing.T) {
 				if got := document.ListNumbers(d.Blocks); !reflect.DeepEqual(got, tc.numbers) {
 					t.Fatalf("numbers = %v, want %v\nMarkdown:\n%s", got, tc.numbers, saved)
 				}
-				if got := ExportHTML(d); !strings.Contains(got, tc.html) {
-					t.Fatalf("HTML = %s, want fragment %s\nMarkdown:\n%s", got, tc.html, saved)
-				}
 			}
 		})
 	}
@@ -360,13 +353,10 @@ func TestListNumAppendAfterMath(t *testing.T) {
 	secondFormula.Indent = 1
 	doc.Blocks = append(doc.Blocks, secondFormula, document.NewBlock("numbered", "Second"))
 	saved := ExportMarkdown(doc)
-	html := ExportHTML(ImportMarkdown(saved))
-	want := "<ol start=\"10\"><li>First<pre>$$\nx\n$$</pre><pre>$$\ny\n$$</pre></li><li>Second</li></ol>"
-	if !strings.Contains(html, want) {
-		t.Fatalf("appending to a list with custom marker spacing split it:\n%s\n%s", saved, html)
+	if round := ImportMarkdown(saved); len(round.Blocks) != 4 || round.Blocks[3].Kind != "numbered" {
+		t.Fatal(saved)
 	}
 }
-
 func BenchmarkImportMarkdownSeparatedLists(b *testing.B) {
 	for _, count := range []int{100, 1000, 4000} {
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
@@ -379,71 +369,5 @@ func BenchmarkImportMarkdownSeparatedLists(b *testing.B) {
 				}
 			}
 		})
-	}
-}
-
-func TestListNumMarkdownHTMLAndMindMapRoundTrip(t *testing.T) {
-	// Markdown: custom start + adjacent split lists using "." vs ")" delimiters.
-	doc := document.New()
-	b0 := document.NewBlock("numbered", "First")
-	b0.Start = 3
-	b1 := document.NewBlock("numbered", "Second")
-	doc.Blocks = []*document.Block{b0, b1}
-	md := ExportMarkdown(doc)
-	if !strings.Contains(md, "3. First\n4. Second") {
-		t.Fatalf("unexpected custom start markdown:\n%s", md)
-	}
-	reimported := ImportMarkdown(md)
-	if got := document.ListNumbers(reimported.Blocks); !reflect.DeepEqual(got, []int{3, 4}) {
-		t.Fatalf("reimported numbers = %v, want [3 4]", got)
-	}
-
-	split := document.New()
-	s0 := document.NewBlock("numbered", "A")
-	s1 := document.NewBlock("numbered", "B")
-	s2 := document.NewBlock("numbered", "C")
-	s2.Start = 1
-	s3 := document.NewBlock("numbered", "D")
-	s4 := document.NewBlock("numbered", "E")
-	s4.Start = 10
-	s5 := document.NewBlock("numbered", "F")
-	split.Blocks = []*document.Block{s0, s1, s2, s3, s4, s5}
-	splitMD := ExportMarkdown(split)
-	if !strings.Contains(splitMD, "1) C") || !strings.Contains(splitMD, "10. E") {
-		t.Fatalf("unexpected split markdown:\n%s", splitMD)
-	}
-	reSplit := ImportMarkdown(splitMD)
-	if got := document.ListNumbers(reSplit.Blocks); !reflect.DeepEqual(got, []int{1, 2, 1, 2, 10, 11}) {
-		t.Fatalf("reimported split numbers = %v, want [1 2 1 2 10 11]", got)
-	}
-
-	// HTML round-trip: <ol start="5">, <li value="8">, adjacent <ol>.
-	htmlIn := `<ol start="5"><li>Five</li><li value="8">Eight</li></ol><ol><li>Restart</li></ol>`
-	htmlDoc := ImportHTML(htmlIn)
-	if got := document.ListNumbers(htmlDoc.Blocks); !reflect.DeepEqual(got, []int{5, 8, 1}) {
-		t.Fatalf("ImportHTML numbers = %v, want [5 8 1]", got)
-	}
-	htmlOut := ExportHTML(htmlDoc)
-	if !strings.Contains(htmlOut, `<ol start="5">`) || !strings.Contains(htmlOut, `<ol start="8">`) || !strings.Contains(htmlOut, `</ol><ol>`) {
-		t.Fatalf("unexpected ExportHTML output:\n%s", htmlOut)
-	}
-
-	// MindMap reflects Start updates via AdvanceListCounters.
-	ed := New("# Root\n\n1. One\n2. Two\n3. Three")
-	ed.Engine.SetListStart(ed.Doc.Blocks[1].ID, 7)
-	ed.Engine.SetListStart(ed.Doc.Blocks[2].ID, 1)
-	m := &MindMap{}
-	opts := Options{Theme: ui.LightTheme()}
-	m.sync(ed, opts)
-	for _, it := range m.items {
-		if body := m.bodies[it.ID]; body != nil {
-			body.measure(opts)
-		}
-	}
-	if m.bodies[ed.Doc.Blocks[1].ID].editor.rows[0].number != 7 {
-		t.Fatalf("mindmap item 1 number = %d, want 7", m.bodies[ed.Doc.Blocks[1].ID].editor.rows[0].number)
-	}
-	if m.bodies[ed.Doc.Blocks[2].ID].editor.rows[0].number != 1 {
-		t.Fatalf("mindmap item 2 number = %d, want 1", m.bodies[ed.Doc.Blocks[2].ID].editor.rows[0].number)
 	}
 }

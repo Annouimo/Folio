@@ -15,15 +15,10 @@ import (
 // pages, each at most height tall, in the page's coordinates.
 func (e *Editor) Paginate(o Options, height float32) []float32 {
 	e.printing = true
+	e.mathEditing, e.mermaidEditing, e.inlineEditing = "", "", ""
 	e.printPageH = height
 	e.ready = false
-	e.mathEditing, e.mermaidEditing, e.inlineEditing, e.boardEditing, e.pdfBrowsing, e.bookBrowsing = "", "", "", "", "", ""
-	e.loadWhiteboard = o.LoadWhiteboard
-	e.loadPDF = o.LoadPDF
-	e.loadNoteSection = o.LoadNoteSection
-	e.loadBook = o.LoadBook
-	e.loadDatabase = o.LoadDatabase
-	e.databaseSnapshot = o.DatabaseSnapshot
+
 	e.page = pageOf(o.Page, o.Theme)
 	e.layout(o)
 	end := e.contentEnd + 24
@@ -36,11 +31,8 @@ func (e *Editor) Paginate(o Options, height float32) []float32 {
 			cuts = append(cuts, offset+handle.top-4)
 		}
 		for _, r := range current.rows {
-			if r.noteSection != nil && r.noteSection.editor != nil {
-				collectCuts(r.noteSection.editor, offset+r.rect.Y+36)
-				continue
-			}
-			if r.layout == nil || r.noteSection != nil || r.leaf.Block.ID != r.leaf.Owner || r.picture != nil || r.math != nil || (r.mermaid != nil && r.mermaidHidden) || isWhiteboardBlock(r.leaf.Block) || r.boardEmbed || r.pdfEmbed || r.bookEmbed || r.dbEmbed {
+
+			if r.layout == nil || r.leaf.Block.ID != r.leaf.Owner || r.picture != nil || r.math != nil || (r.mermaid != nil && r.mermaidHidden) {
 				continue
 			}
 			for _, l := range r.layout.Lines()[1:] {
@@ -74,6 +66,7 @@ func (e *Editor) Paginate(o Options, height float32) []float32 {
 // page starts at bottom, which the drawing stops above.
 func (e *Editor) PaintPage(p *ui.Painter, r ui.Rect, top, bottom float32, t *ui.Theme) {
 	e.printing = true
+	e.mathEditing, e.mermaidEditing, e.inlineEditing = "", "", ""
 	e.Scroll.SetY(top)
 	e.viewport = bottom - top
 	e.pointerInside = false
@@ -98,18 +91,8 @@ func (e *Editor) PageText(top, bottom float32) []PrintText {
 		if row.rect.Y+row.rect.H <= top || row.rect.Y >= bottom {
 			continue
 		}
-		if section := row.noteSection; section != nil {
-			if child := section.editor; child != nil {
-				offsetY := row.rect.Y + 36
-				for _, item := range child.PageText(top-offsetY, bottom-offsetY) {
-					item.Bounds.X += row.rect.X
-					item.Bounds.Y += offsetY
-					out = append(out, item)
-				}
-			}
-			continue
-		}
-		if row.layout == nil || row.picture != nil || row.mathHidden || row.mermaidHidden || isWhiteboardBlock(row.leaf.Block) || row.boardEmbed || row.pdfEmbed || row.bookEmbed || row.dbEmbed || row.rect.Y+row.rect.H <= top || row.rect.Y >= bottom {
+
+		if row.layout == nil || row.picture != nil || row.mathHidden || row.mermaidHidden || row.rect.Y+row.rect.H <= top || row.rect.Y >= bottom {
 			continue
 		}
 		text := row.leaf.Block.Text()
@@ -125,7 +108,7 @@ func (e *Editor) PageText(top, bottom float32) []PrintText {
 				}
 				object := false
 				for _, o := range row.layout.objects {
-					if !o.script && at >= o.start && at < o.end {
+					if at >= o.start && at < o.end {
 						object = true
 						break
 					}
@@ -137,12 +120,6 @@ func (e *Editor) PageText(top, bottom float32) []PrintText {
 				rects := row.layout.SelectionRects(ui.TextInputRange{Start: at, End: next})
 				if len(rects) > 0 {
 					r := rects[0]
-					for _, o := range row.layout.objects {
-						if o.script && at == o.start {
-							r = o.rect
-							break
-						}
-					}
 					r.X += row.x
 					r.Y += row.y
 					out = append(out, PrintText{Text: text[ui.UTF16ByteOffset(text, at):ui.UTF16ByteOffset(text, next)], Bounds: r})

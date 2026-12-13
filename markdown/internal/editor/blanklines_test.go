@@ -278,98 +278,6 @@ func TestBlankLinesPartialEditDeleteInsertAndStandaloneBr(t *testing.T) {
 	}
 }
 
-func TestBlankLinesSafetyBoundariesAndContainers(t *testing.T) {
-	// 1. Blank lines inside code blocks, math blocks, and frontmatter stay untouched.
-	src := "---\ntitle: Safe\n\nauthor: ArcMD\n---\n\n```go\nfunc a() {}\n\n\nfunc b() {}\n```\n\n$$\nx = 1\n\n\ny = 2\n$$\n"
-	doc := ImportMarkdown(src)
-	if got := blockKindsAndTexts(doc.Blocks); strings.Join(got, "|") != "code:func a() {}\n\n\nfunc b() {}|math:x = 1\n\n\ny = 2" {
-		t.Fatalf("code/math/fm internal blank lines corrupted: %v", got)
-	}
-
-	// 2. Styled empty paragraphs (with background/align/indent) stay semantic HTML, never plain blank lines.
-	styled := document.New()
-	tintedEmpty := document.NewBlock("paragraph", "")
-	tintedEmpty.Background = "blue"
-	styled.Blocks = []*document.Block{
-		document.NewBlock("paragraph", "上文"),
-		tintedEmpty,
-		document.NewBlock("paragraph", "下文"),
-	}
-	styledMD := ExportMarkdown(styled)
-	if !strings.Contains(styledMD, `data-bg="blue"`) {
-		t.Fatalf("styled empty paragraph lost background markup:\n%s", styledMD)
-	}
-	styledRT := ImportMarkdown(styledMD)
-	if len(styledRT.Blocks) != 3 || styledRT.Blocks[1].Background != "blue" {
-		t.Fatalf("styled empty paragraph round-trip failed: %+v", styledRT.Blocks)
-	}
-
-	// 3. Lists: loose list (\n\n) stays intact; 3+ newlines splits with empty paragraph & preserves ordered number.
-	loose := ImportMarkdown("- one\n\n- two\n")
-	if got := blockKindsAndTexts(loose.Blocks); strings.Join(got, "|") != "bullet:one|bullet:two" {
-		t.Fatalf("loose list should have 0 extra blank paragraphs, got %v", got)
-	}
-	splitBullet := ImportMarkdown("- one\n\n\n- two\n")
-	if got := blockKindsAndTexts(splitBullet.Blocks); strings.Join(got, "|") != "bullet:one|paragraph:|bullet:two" {
-		t.Fatalf("split bullet list blocks = %v", got)
-	}
-	freshBullet := splitBullet.Clone()
-	freshBullet.ImportSource = ""
-	if md := ExportMarkdown(freshBullet); md != "- one\n\n\n- two\n" {
-		t.Fatalf("split bullet export = %q", md)
-	}
-
-	splitNum := ImportMarkdown("1. first\n\n\n2. second\n")
-	if got := blockKindsAndTexts(splitNum.Blocks); strings.Join(got, "|") != "numbered:first|paragraph:|numbered:second" {
-		t.Fatalf("split numbered list blocks = %v", got)
-	}
-	if splitNum.Blocks[2].Start != 2 {
-		t.Fatalf("split numbered second Start = %d; want 2", splitNum.Blocks[2].Start)
-	}
-	freshNum := splitNum.Clone()
-	freshNum.ImportSource = ""
-	if md := ExportMarkdown(freshNum); md != "1. first\n\n\n2. second\n" {
-		t.Fatalf("split numbered export = %q", md)
-	}
-
-	// 4. Toggle (<details>) preserves blank lines inside its folded body.
-	toggleMD := "<details open>\n<summary>展开详情</summary>\n\n第一行\n\n\n第二行\n\n</details>\n"
-	toggleDoc := ImportMarkdown(toggleMD)
-	if got := blockKindsAndTexts(toggleDoc.Blocks); strings.Join(got, "|") != "toggle:展开详情|paragraph:第一行|paragraph:|paragraph:第二行" {
-		t.Fatalf("toggle blocks = %v", got)
-	}
-	if toggleDoc.Blocks[2].Indent != 1 {
-		t.Fatalf("blank paragraph inside toggle Indent = %d; want 1", toggleDoc.Blocks[2].Indent)
-	}
-	freshToggle := toggleDoc.Clone()
-	freshToggle.ImportSource = ""
-	if out := ExportMarkdown(freshToggle); out != toggleMD {
-		t.Fatalf("toggle round-trip:\n got: %q\nwant: %q", out, toggleMD)
-	}
-
-	// 5. Multi-column layout preserves blank lines inside each column.
-	colMD := "<div class=\"arcmd-columns\" style=\"display:flex;gap:24px\">\n\n<div class=\"arcmd-column\" style=\"flex:1;min-width:0\">\n\n左一\n\n\n左二\n\n</div>\n\n<div class=\"arcmd-column\" style=\"flex:1;min-width:0\">\n\n右一\n\n</div>\n\n</div>\n"
-	colDoc := ImportMarkdown(colMD)
-	if len(colDoc.Blocks) != 1 || colDoc.Blocks[0].Kind != "columns" {
-		t.Fatalf("expected columns block, got %v", blockKindsAndTexts(colDoc.Blocks))
-	}
-	leftTexts := blockKindsAndTexts(colDoc.Blocks[0].Children[0].Children)
-	if strings.Join(leftTexts, "|") != "paragraph:左一|paragraph:|paragraph:左二" {
-		t.Fatalf("left column blocks = %v", leftTexts)
-	}
-	freshCol := colDoc.Clone()
-	freshCol.ImportSource = ""
-	if out := ExportMarkdown(freshCol); out != colMD {
-		t.Fatalf("columns round-trip:\n got: %q\nwant: %q", out, colMD)
-	}
-
-	// 6. Search text extraction skips blank-line injection without errors.
-	plain, _ := ExtractMarkdownText("第一段\n\n\n\n第二段\n")
-	if !strings.Contains(plain, "第一段") || !strings.Contains(plain, "第二段") {
-		t.Fatalf("ExtractMarkdownText = %q", plain)
-	}
-}
-
 func TestBlankLinesEditorLayoutEnterBackspaceAndNoUnfocusedPlaceholder(t *testing.T) {
 	normalEd, normalTT := newTester("第一段\n\n第二段\n")
 	normalTT.Frame()
@@ -425,19 +333,6 @@ func TestBlankLinesEditorLayoutEnterBackspaceAndNoUnfocusedPlaceholder(t *testin
 
 func TestBlankLinesHTMLExportImportPlainCopyAndVectorPDF(t *testing.T) {
 	doc := ImportMarkdown("第一段\n\n\n\n第二段\n")
-
-	// 1. HTML export emits <p><br></p> so browsers render real blank-line height.
-	htmlOut := ExportHTML(doc)
-	if strings.Contains(htmlOut, "<p></p>") {
-		t.Fatalf("ExportHTML should not emit zero-height <p></p>: %s", htmlOut)
-	}
-	if count := strings.Count(htmlOut, "<p><br></p>"); count != 2 {
-		t.Fatalf("ExportHTML <p><br></p> count = %d; want 2\n%s", count, htmlOut)
-	}
-	pageOut := ExportHTMLPage(doc, HTMLTheme{})
-	if count := strings.Count(pageOut, "<p><br></p>"); count != 2 {
-		t.Fatalf("ExportHTMLPage <p><br></p> count = %d; want 2", count)
-	}
 
 	// 2. HTML import restores <p><br></p> as empty paragraphs while ignoring bare <p></p>.
 	imported := ImportHTML("<p>第一段</p><p><br></p><p><br></p><p>第二段</p>")
@@ -570,6 +465,8 @@ func TestBlankLinesBoundsCapAndSublinearChunkExport(t *testing.T) {
 }
 
 func TestBlankLinesPlainCopyAndPastePlainSelectionParity(t *testing.T) {
+	simulatePasteboard(t)
+
 	// 1. Normal Cmd+C on plain paragraphs with explicit blank lines (!rich) must
 	// write k+2 newlines ("第一段\n\n\n第二段"), never 2+2k ("第一段\n\n\n\n第二段").
 	srcEd, srcTT := newTester("第一段\n\n\n第二段\n")
@@ -696,73 +593,5 @@ func TestBlankLinesRawSpacerFastPathUndoTrailingNeighborsAndFragments(t *testing
 	blkFrag := fragEng.BlocksFragment([]string{fragEng.Doc.Blocks[1].ID})
 	if blkFrag.Blocks[0].RawSpacer {
 		t.Fatal("BlocksFragment() leaked RawSpacer=true")
-	}
-}
-
-func TestBlankLinesToggleBoundariesPartsAndEnterGuards(t *testing.T) {
-	// 1. Toggle (<details>) preserves leading, trailing, and sole-empty blank lines.
-	for _, tc := range []struct {
-		name string
-		md   string
-		want string
-	}{
-		{
-			name: "leading and trailing blank lines inside toggle",
-			md:   "<details open>\n<summary>详情</summary>\n\n\n第一行\n\n\n</details>\n",
-			want: "toggle:详情|paragraph:|paragraph:第一行|paragraph:",
-		},
-		{
-			name: "sole empty line inside open toggle",
-			md:   "<details open>\n<summary>空展开</summary>\n\n\n</details>\n",
-			want: "toggle:空展开|paragraph:",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			doc := ImportMarkdown(tc.md)
-			if got := strings.Join(blockKindsAndTexts(doc.Blocks), "|"); got != tc.want {
-				t.Fatalf("imported blocks = %q; want %q", got, tc.want)
-			}
-			fresh := doc.Clone()
-			fresh.ImportSource = ""
-			if out := ExportMarkdown(fresh); out != tc.md {
-				t.Fatalf("fresh export:\n got: %q\nwant: %q", out, tc.md)
-			}
-		})
-	}
-
-	// 2. ExportMarkdownParts resets numbered list sequence across explicit blank lines.
-	numDoc := ImportMarkdown("1. one\n2. two\n\n\n1. restart\n")
-	parts := ExportMarkdownParts(numDoc)
-	if len(parts) != 4 || parts[2].Text != "" || parts[3].Text != "1. restart" {
-		t.Fatalf("ExportMarkdownParts across blank line = %+v", parts)
-	}
-
-	// 3. Engine.Enter heading shortcut guards ReadOnly, Folded, and RawSpacer (<br>).
-	roEng := document.NewEngine(document.New())
-	h := document.NewBlock("heading", "Title")
-	h.Level = 1
-	roEng.Doc.Blocks = []*document.Block{h, document.NewBlock("paragraph", "")}
-	titleEnd := roEng.Doc.Leaves()[0].End
-	roEng.SetSelection(titleEnd, titleEnd)
-	roEng.ReadOnly = true
-	roEng.Enter(false)
-	if roEng.Caret != titleEnd {
-		t.Fatalf("ReadOnly Enter moved caret from %d to %d", titleEnd, roEng.Caret)
-	}
-
-	roEng.ReadOnly = false
-	roEng.Doc.Blocks[0].Folded = true
-	roEng.SetSelection(titleEnd, titleEnd)
-	roEng.Enter(false)
-	if len(roEng.Doc.Blocks) != 3 {
-		t.Fatalf("Enter on folded heading should split/insert instead of jumping into hidden block, got %d blocks", len(roEng.Doc.Blocks))
-	}
-
-	brHeading := document.NewEngineOwned(ImportMarkdown("# Title\n\n<br>\n"))
-	hEnd := brHeading.Doc.Leaves()[0].End
-	brHeading.SetSelection(hEnd, hEnd)
-	brHeading.Enter(false)
-	if got := ExportMarkdown(brHeading.Doc); got != "# Title\n\n\n<br>\n" {
-		t.Fatalf("Enter after heading before <br>:\n got: %q\nwant: %q", got, "# Title\n\n\n<br>\n")
 	}
 }

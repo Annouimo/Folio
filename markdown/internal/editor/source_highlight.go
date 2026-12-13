@@ -279,7 +279,7 @@ func highlightMarkdownSourceLine(line string, runeOff int, pg Page) ([]ui.TextRa
 	curByte := leadBytes
 	curRune := runeOff + leadRunes
 
-	// Blockquote prefixes (`> `), plus callout markers (`[!NOTE]`).
+	// Blockquote prefixes (`> `).
 	if trimmed[0] == '>' {
 		for curByte < len(line) && line[curByte] == '>' {
 			ranges = append(ranges, ui.TextRange{Start: curRune, End: curRune + 1, Color: pg.Tokens.Comment, Weight: 600})
@@ -288,15 +288,6 @@ func highlightMarkdownSourceLine(line string, runeOff int, pg Page) ([]ui.TextRa
 			for curByte < len(line) && (line[curByte] == ' ' || line[curByte] == '\t') {
 				curByte++
 				curRune++
-			}
-		}
-		rest := line[curByte:]
-		if strings.HasPrefix(rest, "[!") {
-			if closeIdx := strings.IndexByte(rest, ']'); closeIdx > 2 {
-				tagRunes := utf8.RuneCountInString(rest[:closeIdx+1])
-				ranges = append(ranges, ui.TextRange{Start: curRune, End: curRune + tagRunes, Color: pg.Tokens.Function, Weight: 600})
-				curByte += closeIdx + 1
-				curRune += tagRunes
 			}
 		}
 		if curByte < len(line) {
@@ -463,22 +454,6 @@ func appendMarkdownInlineRanges(dst []ui.TextRange, s string, baseRune int, pg P
 					rPos += segRunes
 					continue
 				}
-			}
-		}
-
-		// Wikilink `[[...]]` or embedded `![[...]]`.
-		if (ch == '[' && i+1 < n && s[i+1] == '[') || (ch == '!' && i+2 < n && s[i+1] == '[' && s[i+2] == '[') {
-			prefix := 2
-			if ch == '!' {
-				prefix = 3
-			}
-			if end := strings.Index(s[i+prefix:], "]]"); end > 0 {
-				segLen := prefix + end + 2
-				segRunes := utf8.RuneCountInString(s[i : i+segLen])
-				dst = append(dst, ui.TextRange{Start: rPos, End: rPos + segRunes, Color: pg.Tokens.Function})
-				i += segLen
-				rPos += segRunes
-				continue
 			}
 		}
 

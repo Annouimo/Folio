@@ -157,8 +157,6 @@ func CodeLanguageLabel(name string) string {
 		return "Markdown"
 	case "mermaid":
 		return "Mermaid"
-	case "excalidraw", "whiteboard":
-		return "Excalidraw"
 	default:
 		if lbl := languageLabel(trimmed); lbl != "" {
 			return lbl
@@ -520,7 +518,7 @@ func lexLine(lang lexLang, line string, state lexState, pg Page) ([]ui.Span, lex
 		}
 
 		// @decorators / @annotations / @builtins / CSS @rules.
-		if c == '@' && hasAtAnnotation(lang) && i+1 < n && isIdentStart(line[i+1]) {
+		if c == '@' && i+1 < n && isIdentStart(line[i+1]) {
 			j := i + 1
 			for j < n && (isIdentCont(line[j]) || line[j] == '-' || (lang == langPython && line[j] == '.')) {
 				j++
@@ -964,14 +962,6 @@ func hasHashComment(lang lexLang) bool {
 func hasBlockComment(lang lexLang) bool {
 	switch lang {
 	case langGo, langRust, langCStyle, langJS, langPHP, langJSONC, langSQL, langCSS, langHCL, langProto, langGeneric:
-		return true
-	}
-	return false
-}
-
-func hasAtAnnotation(lang lexLang) bool {
-	switch lang {
-	case langCSS, langPython, langCStyle, langJS, langZig, langGraphQL, langProto:
 		return true
 	}
 	return false

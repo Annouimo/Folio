@@ -14,10 +14,10 @@ func isListKind(kind string) bool {
 }
 
 // IsFoldableCodeLanguage reports whether a code block with fence language lang
-// supports code-card folding (diagrams and whiteboards manage their own views).
+// supports code-card folding (diagrams manage their own views).
 func IsFoldableCodeLanguage(lang string) bool {
 	switch strings.ToLower(strings.TrimSpace(lang)) {
-	case "mermaid", "excalidraw", "whiteboard":
+	case "mermaid":
 		return false
 	default:
 		return true
@@ -29,7 +29,7 @@ func isFoldableCode(b *Block) bool {
 }
 
 func canHoldFold(b *Block) bool {
-	return b != nil && (b.Kind == "heading" || isListKind(b.Kind) || b.Kind == "toggle" || isFoldableCode(b))
+	return b != nil && (b.Kind == "heading" || isListKind(b.Kind) || isFoldableCode(b))
 }
 
 // foldReach is how many blocks after blocks[i] it hides when folded.
@@ -49,10 +49,6 @@ func foldReach(blocks []*Block, i int) int {
 			if next.Kind == "heading" || next.Indent <= b.Indent {
 				return n
 			}
-		case b.Kind == "toggle":
-			if next.Indent <= b.Indent {
-				return n
-			}
 		default:
 			return 0
 		}
@@ -69,10 +65,6 @@ func siblingLists(d *Document) [][]*Block {
 			switch b.Kind {
 			case "blockquote":
 				out = append(out, b.Children)
-			case "columns":
-				for _, column := range b.Children {
-					out = append(out, column.Children)
-				}
 			}
 		}
 	}
@@ -88,7 +80,7 @@ func (d *Document) CanFold(id string) bool {
 				continue
 			}
 			switch {
-			case b.Kind == "heading" || b.Kind == "toggle" || isFoldableCode(b):
+			case b.Kind == "heading" || isFoldableCode(b):
 				return true
 			case isListKind(b.Kind):
 				return b.Folded || i+1 < len(list) && list[i+1].Kind != "heading" && list[i+1].Indent > b.Indent
@@ -105,7 +97,7 @@ func (d *Document) FoldableBlocks() map[string]bool {
 	out := make(map[string]bool)
 	for _, list := range siblingLists(d) {
 		for i, b := range list {
-			if b.Kind == "heading" || b.Kind == "toggle" || isFoldableCode(b) || isListKind(b.Kind) && (b.Folded || i+1 < len(list) && list[i+1].Kind != "heading" && list[i+1].Indent > b.Indent) {
+			if b.Kind == "heading" || isFoldableCode(b) || isListKind(b.Kind) && (b.Folded || i+1 < len(list) && list[i+1].Kind != "heading" && list[i+1].Indent > b.Indent) {
 				out[b.ID] = true
 			}
 		}
@@ -144,46 +136,17 @@ func (d *Document) hiddenBlocks(isFolded func(*Block) bool) map[string]string {
 
 // IsFolded reports what the editor currently shows.
 func (e *Engine) IsFolded(b *Block) bool {
-	if b.Kind == "toggle" {
-		if folded, ok := e.toggleFolds[b.ID]; ok {
-			return folded
-		}
-	}
+
 	return b.Folded
 }
 
-// setToggleFolded records a view override only while it differs from the source.
-func (e *Engine) setToggleFolded(b *Block, folded bool) {
-	if folded == b.Folded {
-		delete(e.toggleFolds, b.ID)
-		return
-	}
-	if e.toggleFolds == nil {
-		e.toggleFolds = make(map[string]bool)
-	}
-	e.toggleFolds[b.ID] = folded
-}
-
 func (e *Engine) setFolded(b *Block, folded bool) {
-	if b.Kind == "toggle" {
-		e.setToggleFolded(b, folded)
-	} else {
+	{
 		e.notifyBeforeChange()
 		b.Folded = folded
 		e.version++
 	}
 	e.changed()
-}
-
-// ToggleFold changes the visible state of block id without adding an undo step.
-func (e *Engine) ToggleFold(id string) {
-	if !e.Doc.CanFold(id) {
-		return
-	}
-	if parent, index := e.find(id); parent != nil {
-		b := (*parent)[index]
-		e.setFolded(b, !e.IsFolded(b))
-	}
 }
 
 // Reveal unfolds whatever hides block id (including a folded code block itself),
@@ -218,7 +181,7 @@ func (e *Engine) folds() map[string]bool {
 	var walk func([]*Block)
 	walk = func(blocks []*Block) {
 		for _, b := range blocks {
-			if b.Kind != "toggle" && b.Folded {
+			if b.Folded {
 				out[b.ID] = true
 			}
 			walk(b.Children)
@@ -233,7 +196,7 @@ func (e *Engine) keepFolds(folded map[string]bool) {
 	var walk func([]*Block)
 	walk = func(blocks []*Block) {
 		for _, b := range blocks {
-			if b.Kind != "toggle" {
+			{
 				b.Folded = folded[b.ID] && canHoldFold(b)
 			}
 			walk(b.Children)
@@ -254,4 +217,15 @@ func (e *Engine) HiddenBlocks() map[string]string {
 		e.hiddenDoc, e.hiddenRevision = e.Doc, e.revision
 	}
 	return e.hidden
+}
+
+// ToggleFold changes the visible state of block id without adding an undo step.
+func (e *Engine) ToggleFold(id string) {
+	if !e.Doc.CanFold(id) {
+		return
+	}
+	if parent, index := e.find(id); parent != nil {
+		b := (*parent)[index]
+		e.setFolded(b, !e.IsFolded(b))
+	}
 }

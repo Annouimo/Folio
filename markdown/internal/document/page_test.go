@@ -2,7 +2,7 @@ package document
 
 import (
 	"slices"
-	"strings"
+
 	"testing"
 )
 
@@ -106,76 +106,6 @@ func TestMoveSectionAllowsFirstH2WithoutPageTitle(t *testing.T) {
 	}
 }
 
-// The page's icon and cover round-trip, as steps of the history.
-func TestPageIconAndCover(t *testing.T) {
-	e := NewEngine(New())
-	e.SetPageIcon("🚀")
-	e.SetCover("gradient:sea")
-	e.SetCover("../outside.png")
-	text, err := e.Doc.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	d, err := Decode(text)
-	if err != nil || d.Icon != "🚀" || d.Cover != "gradient:sea" {
-		t.Fatalf("round trip %+v %v", d, err)
-	}
-	e.Undo()
-	if e.Doc.Cover != "" || e.Doc.Icon != "🚀" {
-		t.Errorf("undo cover: %+v", e.Doc)
-	}
-	e.SetCover("assets/cover.png")
-	if e.Doc.Cover != "assets/cover.png" {
-		t.Error("picture cover")
-	}
-	// The part of the picture shown is kept, bounded, undone in one step,
-	// and starts from the middle again for another cover.
-	e.SetCoverY(-0.4)
-	e.SetCoverY(3)
-	if e.Doc.CoverY != 1 {
-		t.Fatalf("cover y %v, want bounded to 1", e.Doc.CoverY)
-	}
-	text, _ = e.Doc.Encode()
-	if d, err := Decode(text); err != nil || d.CoverY != 1 {
-		t.Fatalf("cover y round trip %+v %v", d, err)
-	}
-	e.Undo()
-	if e.Doc.CoverY != -0.4 {
-		t.Errorf("undo cover y: %v", e.Doc.CoverY)
-	}
-	e.SetCover("assets/other.png")
-	if e.Doc.CoverY != 0 {
-		t.Errorf("a new cover kept y %v", e.Doc.CoverY)
-	}
-	bad := strings.Replace(text, `"coverY": 1`, `"coverY": 2`, 1)
-	if _, err := Decode(bad); err == nil {
-		t.Error("a cover y out of range decoded")
-	}
-}
-
-// Replacing the document and mapping its text are single steps.
-func TestReplaceDocumentAndMapText(t *testing.T) {
-	e := NewEngine(sectionDoc())
-	other := New()
-	other.Blocks[0].Runs = []Run{{Text: "see [[Old]]"}}
-	other.Icon = "📚"
-	e.ReplaceDocument(other)
-	if got := headings(e.Doc); !slices.Equal(got, []string{"see [[Old]]"}) || e.Doc.Icon != "📚" {
-		t.Fatalf("replaced: %q", got)
-	}
-	if e.MapText(func(s string) string { return s }) {
-		t.Error("unchanged text reported a change")
-	}
-	if !e.MapText(func(s string) string { return "see [[New]]" }) || e.Doc.Blocks[0].Text() != "see [[New]]" {
-		t.Error("map text")
-	}
-	e.Undo()
-	e.Undo()
-	if e.Doc.Blocks[1].Text() != "A" {
-		t.Errorf("undo: %q", headings(e.Doc))
-	}
-}
-
 func TestReplaceDocumentPreservesImportSource(t *testing.T) {
 	orig := New()
 	orig.Blocks[0].Runs = []Run{{Text: "item"}}
@@ -199,31 +129,5 @@ func TestReplaceDocumentPreservesImportSource(t *testing.T) {
 	e.Redo()
 	if e.Doc.ImportSource != "- item\n" {
 		t.Fatalf("after Redo ImportSource = %q, want %q", e.Doc.ImportSource, "- item\n")
-	}
-}
-
-func TestSetFrontmatterUndoRedo(t *testing.T) {
-	e := NewEngine(New())
-	v0 := e.Version()
-	e.SetFrontmatter("status: todo\npriority: high\r\n")
-	if e.Doc.Frontmatter != "status: todo\npriority: high" {
-		t.Fatalf("Frontmatter = %q", e.Doc.Frontmatter)
-	}
-	if e.Version() == v0 {
-		t.Fatal("SetFrontmatter did not advance version")
-	}
-	v1 := e.Version()
-	// Setting identical content should be a no-op.
-	e.SetFrontmatter("status: todo\npriority: high")
-	if e.Version() != v1 {
-		t.Fatal("unchanged SetFrontmatter advanced version")
-	}
-	e.Undo()
-	if e.Doc.Frontmatter != "" {
-		t.Fatalf("after Undo Frontmatter = %q, want empty", e.Doc.Frontmatter)
-	}
-	e.Redo()
-	if e.Doc.Frontmatter != "status: todo\npriority: high" {
-		t.Fatalf("after Redo Frontmatter = %q", e.Doc.Frontmatter)
 	}
 }

@@ -86,7 +86,7 @@ func (e *Editor) SelectBlocks(from, to string) {
 		e.blocks.ids = append(e.blocks.ids, e.handles[i].id)
 	}
 	e.UnmarkText()
-	e.menuOpen, e.slashOpen, e.markPop.open, e.annotatePanel = false, false, false, false
+
 }
 
 // SelectCaretBlock selects the top-level block holding the caret.
@@ -232,9 +232,7 @@ func (e *Editor) blockKeys(ev canvasinput.Event, write func(string)) bool {
 	case e.boundCommand(mods, key) == "clear-format":
 		return edit(func() {
 			e.Engine.ClearBlocksFormatting(ids)
-			e.annotatePanel = false
-			e.markPop.open = false
-			e.drawIn = annotationReveal{}
+
 		})
 	}
 	if level, ok := headingCommandLevel(e.boundCommand(mods, key)); ok {

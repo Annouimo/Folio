@@ -5,10 +5,9 @@ import (
 	"math/rand"
 	"reflect"
 	"slices"
-	"strings"
+
 	"testing"
 
-	"github.com/Annouimo/Folio/markdown/internal/document"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -93,51 +92,6 @@ func TestLazyTextAndAccessibilityPreservePreedit(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if e.Text() != original {
 		t.Fatal("cancel changed committed text")
-	}
-}
-
-func TestSpatialHitTestingMatchesRowsAfterEdits(t *testing.T) {
-	e, tt := newTester("# Title\n\n" + strings.Repeat("first paragraph wraps 中文😀 and text\n\n", 60) + "| A | B | C |\n|---|---|---|\n| a | b | c |\n| d | e | f |\n\n## Last\n\nend")
-	for _, b := range e.Doc.Blocks {
-		if b.Kind == "table" {
-			e.Engine.MergeCells(b.ID, document.CellRange{Row0: 0, Col0: 0, Row1: 1, Col1: 1})
-			e.Engine.SetWidths(b.ID, []float32{1, 2, 3})
-		}
-	}
-	e.Engine.Insert(document.Columns())
-	tt.Resize(917, 651)
-	focus(e, tt)
-	rng := rand.New(rand.NewSource(147))
-	for step := 0; step < 75; step++ {
-		leaves := e.Doc.Leaves()
-		l := leaves[1+step%min(12, len(leaves)-1)]
-		e.SetSelection(l.Start, l.End)
-		tt.Type(strings.Repeat("中文😀 wrap ", rng.Intn(28)+1))
-		// Include exact row edges and gap midpoints, where tied rectangles must
-		// still choose the first row in document order.
-		for j := 0; j < 100; j++ {
-			r := e.rows[rng.Intn(len(e.rows))].rect
-			p := ui.Point{X: r.X + r.W*float32(rng.Float64()*1.2), Y: r.Y + r.H*float32(rng.Float64()*1.2)}
-			if j%4 == 0 {
-				p = ui.Point{X: r.X + r.W, Y: r.Y + r.H}
-			}
-			best, distance := 0, float32(math.MaxFloat32)
-			for i, row := range e.rows {
-				dx := max(row.rect.X-p.X, p.X-row.rect.X-row.rect.W, 0)
-				dy := max(row.rect.Y-p.Y, p.Y-row.rect.Y-row.rect.H, 0)
-				if d := dx*dx + dy*dy; d < distance {
-					best, distance = i, d
-				}
-			}
-			if got := e.rowSpace.nearest(p); got != best {
-				t.Fatalf("step %d point %v: indexed row %d, exhaustive %d", step, p, got, best)
-			}
-			row := e.indexedRow(best)
-			want := row.leaf.Start + row.layout.IndexAt(ui.Point{X: p.X - row.x, Y: p.Y - row.y})
-			if got, ok := e.IndexForPoint(p); !ok || got != want {
-				t.Fatalf("point %v: got %d, want %d", p, got, want)
-			}
-		}
 	}
 }
 

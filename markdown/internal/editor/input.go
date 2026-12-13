@@ -110,7 +110,7 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 		e.clearBlocks()
 		e.pendingLink = linkSpan{}
 		e.pendingToggleID = ""
-		e.markPop = markPopover{}
+
 		at := e.inlineMathSourceIndex(ev.X)
 		e.startTextSelection(ev, at)
 		e.selectionDrag.inlineMath = true
@@ -180,14 +180,7 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 				open(strings.TrimSpace(span.url))
 				return true
 			}
-			if name := e.wikiAtPoint(ev.X, ev.Y); name != "" && e.openWiki != nil {
-				e.openWiki(name)
-				return true
-			}
-			if tag := e.tagAtPoint(ev.X, ev.Y); tag != "" && e.openTag != nil {
-				e.openTag(tag)
-				return true
-			}
+
 		}
 		if e.inlineClick(ev.X, ev.Y) {
 			return true
@@ -204,35 +197,8 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 				e.pendingLinkDown = ui.Point{X: ev.X, Y: ev.Y}
 			}
 		}
-		if e.ReadOnly && e.pendingLink.url == "" && ev.Mods == 0 && ev.Clicks < 2 {
-			if r := e.rowAt(at); r != nil && r.leaf.Block != nil && r.leaf.Block.Kind == "toggle" && e.Doc.CanFold(r.leaf.Block.ID) {
-				e.pendingToggleID = r.leaf.Block.ID
-				e.pendingToggleDown = ui.Point{X: ev.X, Y: ev.Y}
-			}
-		}
-		e.markPop = markPopover{}
-		if ev.Mods == 0 && ev.Clicks < 2 {
-			if run, ok := e.annotationAt(at); ok && e.pointInTextRange(ev.X, ev.Y, run.start, run.end) {
-				e.openMarkPopover(at)
-			}
-		}
 		e.startTextSelection(ev, at)
 		if ev.Clicks == 2 {
-			if r := e.rowAt(at); r != nil && isPDFEmbed(r.leaf.Block) && !r.pdfBrowsing && r.pdfError == nil {
-				e.openPDFModal(r.leaf.Block.ID)
-				return true
-			}
-			if r := e.rowAt(at); r != nil && isBookEmbed(r.leaf.Block) && !r.bookBrowsing && r.bookError == nil {
-				e.openBookModal(r.leaf.Block.ID)
-				return true
-			}
-			if !e.ReadOnly {
-				if r := e.rowAt(at); r != nil && !r.boardEditing &&
-					(isWhiteboardBlock(r.leaf.Block) || (isWhiteboardEmbed(r.leaf.Block) && e.saveWhiteboard != nil)) {
-					e.startBoardEditing(r.leaf.Block.ID)
-					return true
-				}
-			}
 			e.selectWord(at)
 		}
 		if ev.Clicks >= 3 {
@@ -283,9 +249,7 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 		}
 		if id := e.pendingToggleID; id != "" {
 			e.pendingToggleID = ""
-			if e.Anchor == e.Caret {
-				e.toggleFold(id)
-			}
+
 		}
 		return true
 	case canvasinput.Command:
@@ -310,9 +274,7 @@ func (e *Editor) ClearFormatting() {
 	} else {
 		e.Engine.ClearFormatting()
 	}
-	e.annotatePanel = false
-	e.markPop.open = false
-	e.drawIn = annotationReveal{}
+
 	e.sync()
 	e.reveal = true
 	e.Focus()
@@ -337,12 +299,7 @@ func (e *Editor) command(command string, read func() string, write func(string))
 			e.copyBlocks(e.BlockSelection(), write)
 			return true
 		}
-		if e.Anchor == e.Caret {
-			if leaf := e.Engine.LeafAt(e.Caret); isAtomicVisualBlock(leaf.Block) {
-				e.copySingleBlock(leaf.Block, write)
-				return true
-			}
-		}
+
 		e.copySelection(write)
 		return true
 	}
@@ -363,17 +320,7 @@ func (e *Editor) command(command string, read func() string, write func(string))
 		}
 		return true
 	}
-	if command == "cut" && e.Anchor == e.Caret && len(e.blocks.ids) == 0 {
-		if leaf := e.Engine.LeafAt(e.Caret); isAtomicVisualBlock(leaf.Block) {
-			e.copySingleBlock(leaf.Block, write)
-			if e.ReadOnly {
-				e.refused = true
-			} else {
-				e.deleteAtomicBlock(leaf.Block.ID, true)
-			}
-			return true
-		}
-	}
+
 	if command == "selectAll" {
 		if len(e.blocks.ids) > 0 {
 			e.SelectAllBlocks()
@@ -398,7 +345,7 @@ func (e *Editor) command(command string, read func() string, write func(string))
 		}
 		startID := e.Engine.LeafAt(e.Caret).Block.ID
 		e.pastePlainSelection(read)
-		e.promoteNoteSection()
+
 		e.dismissInlineMenusOnPaste(startID)
 	case "undo":
 		e.Undo()
@@ -408,8 +355,6 @@ func (e *Editor) command(command string, read func() string, write func(string))
 		e.Wrap("**")
 	case "italic":
 		e.Wrap("*")
-	case "underline":
-		e.Wrap("_")
 	case "strikethrough":
 		e.Wrap("~~")
 	case "clearFormatting":
@@ -438,13 +383,10 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 			return false
 		}
 	}
-	if e.slashKeys(ev) || e.wikiKeys(ev) || e.completeKeys(ev) {
+	if e.slashKeys(ev) || e.completeKeys(ev) {
 		return true
 	}
 	if e.blockKeys(ev, write) {
-		return true
-	}
-	if key == ui.KeyEscape && e.closeHeader() {
 		return true
 	}
 	cmd := e.boundCommand(mods, key)
@@ -464,10 +406,7 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		}
 		e.tableSel = tableSelection{}
 	}
-	if (e.annotatePanel || e.markPop.open) && key == ui.KeyEscape {
-		e.annotatePanel, e.markPop.open = false, false
-		return true
-	}
+
 	if e.menuOpen && key == ui.KeyEscape {
 		e.menuOpen, e.menuSub = false, ""
 		return true
@@ -476,9 +415,9 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		e.listNumOpen = false
 		return true
 	}
-	if e.colorOpen || e.langOpen {
+	if e.langOpen {
 		// Any key puts a picker away; Escape does nothing else.
-		e.colorOpen = false
+
 		e.closeLangPicker()
 		if key == ui.KeyEscape {
 			return true
@@ -536,8 +475,6 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		return e.command("bold", read, write)
 	case "italic":
 		return e.command("italic", read, write)
-	case "underline":
-		return e.command("underline", read, write)
 	case "strike":
 		return e.command("strikethrough", read, write)
 	case "code":
@@ -707,7 +644,7 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 			e.emitActivity(ActivityEnter)
 		}
 		e.UnmarkText()
-		e.FlushNoteSection()
+
 		if p, ok := e.pendingImagePair(); ok && e.Anchor == e.Caret && p.end == e.Caret {
 			e.compileTypedImage(p.end + 1)
 		}
@@ -735,9 +672,7 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		if mods&ui.Ctrl != 0 || mods&ui.Alt != 0 {
 			return false
 		}
-		if mods & ^ui.Shift == 0 && e.columnTab(shift) {
-			return true
-		}
+
 		if e.ReadOnly {
 			e.refused = true
 			return true
@@ -758,7 +693,7 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 }
 
 func (e *Editor) isAtomicOrHiddenImage(b *document.Block) bool {
-	return isAtomicVisualBlock(b) || (b != nil && b.Kind == "image" && !e.captionVisible(b))
+	return (b != nil && b.Kind == "image" && !e.captionVisible(b))
 }
 
 func (e *Editor) delete(direction int, word, line bool) {
@@ -774,7 +709,13 @@ func (e *Editor) delete(direction int, word, line bool) {
 	first := e.Engine.LeafAt(r.Start)
 	last := e.Engine.LeafAt(r.End)
 	if first.Block.ID == last.Block.ID && e.isAtomicOrHiddenImage(first.Block) {
-		e.deleteAtomicBlock(first.Block.ID, direction < 0)
+		e.imageCaptionID = ""
+		e.clearBlocks()
+		e.Engine.RemoveBlock(first.Block.ID, direction < 0)
+		e.sync()
+		e.ready = false
+		e.reveal = true
+		e.vertical = false
 		return
 	}
 	if r.Start != r.End && first.Block.ID != last.Block.ID {
@@ -830,7 +771,7 @@ func (e *Editor) tab(shift bool) {
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	first := e.Engine.LeafAt(a)
 	last := e.Engine.LeafAt(z)
-	if (first.Block.Kind == "code" || first.Block.Kind == "raw") && first.Block.ID == last.Block.ID && !isWhiteboardBlock(first.Block) {
+	if (first.Block.Kind == "code" || first.Block.Kind == "raw") && first.Block.ID == last.Block.ID {
 		if shift || (a < z && strings.ContainsRune(e.slice(a, z), '\n')) {
 			if e.Engine.IndentCode(shift) {
 				e.sync()
@@ -842,7 +783,7 @@ func (e *Editor) tab(shift bool) {
 	}
 	if a == z {
 		switch first.Block.Kind {
-		case "bullet", "numbered", "task", "toggle":
+		case "bullet", "numbered", "task":
 			e.indent(shift)
 			return
 		}
@@ -908,7 +849,7 @@ func (e *Editor) selectAll() {
 	last := e.Engine.LeafAt(sel.End)
 	if first.Block.ID == last.Block.ID && first.Start < first.End {
 		b := first.Block
-		editable := !isWhiteboardBlock(b) && !isWhiteboardEmbed(b) && !isPDFEmbed(b) && !isBookEmbed(b) && !isDatabaseBlock(b) && !(b.Kind == "image" && !e.captionVisible(b)) && !(e.ReadOnly && (b.Kind == "math" || isMermaidBlock(b)))
+		editable := !(b.Kind == "image" && !e.captionVisible(b)) && !(e.ReadOnly && (b.Kind == "math" || isMermaidBlock(b)))
 		if editable {
 			candidates = append(candidates, ui.TextInputRange{Start: first.Start, End: first.End})
 		}
@@ -924,25 +865,6 @@ func (e *Editor) selectAll() {
 		}
 		if owner != nil {
 			switch owner.Kind {
-			case "columns":
-				for _, col := range owner.Children {
-					if !blockContainsID(col, first.Block.ID) || !blockContainsID(col, last.Block.ID) {
-						continue
-					}
-					colStart, colEnd := -1, -1
-					for _, leaf := range e.Doc.Leaves() {
-						if leaf.Owner == owner.ID && blockContainsID(col, leaf.Block.ID) {
-							if colStart < 0 {
-								colStart = leaf.Start
-							}
-							colEnd = leaf.End
-						}
-					}
-					if colStart >= 0 && colStart < colEnd {
-						candidates = append(candidates, ui.TextInputRange{Start: colStart, End: colEnd})
-					}
-					break
-				}
 			case "table":
 				tableStart, tableEnd := -1, -1
 				for _, leaf := range e.Doc.Leaves() {
@@ -1018,18 +940,12 @@ func runStyleAfter(l document.Leaf, docPos int) document.Style {
 
 func exitCapsuleMarks(cur, nextAfter document.Style) (document.Style, bool) {
 	changed := false
-	if cur.Kbd && !nextAfter.Kbd {
-		cur.Kbd = false
-		changed = true
-	}
+
 	if cur.Code && !nextAfter.Code {
 		cur.Code = false
 		changed = true
 	}
-	if cur.Script != "" && nextAfter.Script == "" {
-		cur.Script = ""
-		changed = true
-	}
+
 	if cur.Link != "" && nextAfter.Link != cur.Link {
 		cur.Link = ""
 		changed = true
@@ -1061,7 +977,7 @@ func (e *Editor) moveVertical(position, dir int, page bool) (int, bool) {
 	}
 	cur := e.ensureRow(idx)
 	opaque := func(row *row) bool {
-		return (row.picture != nil && !e.captionVisible(row.leaf.Block)) || row.mermaidHidden || isWhiteboardBlock(row.leaf.Block) || row.boardEmbed
+		return (row.picture != nil && !e.captionVisible(row.leaf.Block)) || row.mermaidHidden
 	}
 	if !opaque(cur) && cur.layout != nil {
 		lines := cur.layout.Lines()

@@ -37,40 +37,6 @@ func changeOptions(e *Editor, update func(*Options)) {
 
 func focus(e *Editor, tt *ui.Tester) { e.Focus(); tt.Frame() }
 
-func TestRealRichTypingAndNativeClipboard(t *testing.T) {
-	e, tt := newTester("Hello **world**")
-	if e.Text() != "Hello world" {
-		t.Fatal(e.Text())
-	}
-	focus(e, tt)
-	e.SetSelection(6, 11)
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyU)
-	if !e.Doc.Blocks[0].Runs[1].Style.Underline {
-		t.Fatal("underline is not structural")
-	}
-	tt.Key(ui.Cmd, ui.KeyC)
-	if tt.Clipboard() != "<u>**world**</u>" {
-		t.Fatal("native copy", tt.Clipboard())
-	}
-	tt.Type("世界😀")
-	if e.Text() != "Hello 世界😀" {
-		t.Fatal(e.Text())
-	}
-	tt.Key(ui.Cmd, ui.KeyZ)
-	if e.Text() != "Hello world" {
-		t.Fatal("undo text")
-	}
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Key(ui.Cmd, ui.KeyX)
-	if e.Text() != "" {
-		t.Fatal("cut")
-	}
-	tt.Key(ui.Cmd, ui.KeyV)
-	if e.Text() != "Hello world" {
-		t.Fatal("paste")
-	}
-}
 func TestIMEIsOneRichTransaction(t *testing.T) {
 	e, tt := newTester("A😀 **cafe**")
 	focus(e, tt)
@@ -212,27 +178,6 @@ func TestBoldFormatsWithoutMarkdownMarkers(t *testing.T) {
 	if e.Doc.Blocks[0].Runs[0].Style.Bold {
 		t.Fatal("undo bold")
 	}
-}
-func TestCaretScrollsAndColumnsPersist(t *testing.T) {
-	e, tt := newTester(strings.Repeat("Words to write.\n\n", 90))
-	focus(e, tt)
-	e.SetSelection(e.Len(), e.Len())
-	tt.Frame()
-	tt.Type("End")
-	tt.Frame()
-	tt.Frame()
-	if e.Scroll.Y() == 0 {
-		t.Fatal("caret did not scroll")
-	}
-	e.Engine.Insert(document.Columns())
-	tt.Frame()
-	e.ReplaceText(nil, "Left")
-	tt.Frame()
-	d := e.Doc.Blocks[len(e.Doc.Blocks)-1]
-	if d.Kind != "columns" || d.Children[0].Children[0].Text() != "Left" {
-		t.Fatal("column content")
-	}
-	tt.Advance(time.Second)
 }
 
 func TestRichClipboardAndStructurePaste(t *testing.T) {
@@ -588,48 +533,6 @@ func TestCodeCopyAndTableBars(t *testing.T) {
 	}
 }
 
-func TestCalloutAlertsRoundTrip(t *testing.T) {
-	for md, color := range map[string]string{"> [!NOTE]\n> a": "", "> [!TIP]\n> a": "green", "> [!IMPORTANT]\n> a": "purple", "> [!WARNING]\n> a": "yellow", "> [!CAUTION]\n> a": "red"} {
-		d := ImportMarkdown(md)
-		if len(d.Blocks) != 1 || d.Blocks[0].Kind != "callout" || d.Blocks[0].Color != color || d.Blocks[0].Text() != "a" {
-			t.Fatalf("import %q: %+v %q", md, d.Blocks[0], d.Blocks[0].Text())
-		}
-		if out := strings.TrimSpace(ExportMarkdown(d)); out != md {
-			t.Fatalf("export %q: %q", md, out)
-		}
-	}
-}
-
-func TestCalloutIconPicksColor(t *testing.T) {
-	e, tt := newTester("> [!NOTE]\n> remember")
-	bounds, _ := tt.Find("文档")
-	var callout decoration
-	for _, d := range e.decorations {
-		if d.kind == "callout" {
-			callout = d
-		}
-	}
-	icon := calloutIconRect(callout)
-	tt.ClickAt(ui.Point{X: bounds.X + icon.X + 10, Y: bounds.Y + icon.Y + 10})
-	tt.Frame()
-	if !e.colorOpen || !tt.HasText("高亮块颜色") {
-		t.Fatal("picker did not open")
-	}
-	if err := tt.Click("高亮块颜色：" + CalloutName("yellow")); err != nil {
-		t.Fatal(err)
-	}
-	if e.Doc.Blocks[0].Color != "yellow" || e.colorOpen {
-		t.Fatal("pick", e.Doc.Blocks[0].Color, e.colorOpen)
-	}
-	if out := ExportMarkdown(e.Doc); !strings.HasPrefix(out, "> [!WARNING]") {
-		t.Fatal("export", out)
-	}
-	tt.Key(ui.Cmd, ui.KeyZ)
-	if e.Doc.Blocks[0].Color != "" {
-		t.Fatal("undo color")
-	}
-}
-
 func TestBackspaceRemovesEmptiedTable(t *testing.T) {
 	e, tt := newTester("Intro\n\n| A | B |\n| --- | --- |\n| C | D |\n\nAfter")
 	focus(e, tt)
@@ -733,7 +636,7 @@ func TestSlashMenuGridAndSearch(t *testing.T) {
 }
 
 func TestBlockMenuTurnsIndentsAndDeletes(t *testing.T) {
-	e, tt := newTester("First\n\nSecond")
+	e, tt := newTester("First\n\n- Second")
 	focus(e, tt)
 	first := e.Doc.Blocks[0].ID
 	e.OpenBlockMenu(first, "")
@@ -746,7 +649,7 @@ func TestBlockMenuTurnsIndentsAndDeletes(t *testing.T) {
 	}
 	e.OpenBlockMenu(e.Doc.Blocks[1].ID, "")
 	tt.Frame()
-	r, ok := tt.Find("缩进和对齐")
+	r, ok := tt.Find("列表缩进")
 	if !ok {
 		t.Fatal("indent row missing")
 	}
@@ -778,44 +681,6 @@ func TestBlockMenuTurnsIndentsAndDeletes(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyZ)
 	if len(e.Doc.Blocks) != 2 {
 		t.Fatal("undo delete", e.Text())
-	}
-}
-
-func TestTextColorsAndExport(t *testing.T) {
-	e, tt := newTester("Hello world")
-	focus(e, tt)
-	// The selection bar has no color button: hand-drawn marks stand in for
-	// it, and colors stay in the command bar.
-	e.SetSelection(6, 11)
-	tt.Frame()
-	if tt.Click("文字颜色") == nil || tt.Click("应用颜色") == nil {
-		t.Fatal("selection bar still has a color button")
-	}
-	red, blue := "red", "light-blue"
-	e.Engine.SetTextColor(&red, &blue)
-	r := e.Doc.Blocks[0].Runs[1]
-	if r.Text != "world" || r.Style.Color != "red" || r.Style.Highlight != "light-blue" {
-		t.Fatal("colors", e.Doc.Blocks[0].Runs)
-	}
-	// Colors preserve rich styles in Markdown without splitting outer marks.
-	e.SetSelection(0, 11)
-	tt.Key(ui.Cmd, ui.KeyB)
-	md := ExportMarkdown(e.Doc)
-	if !strings.HasPrefix(md, "**Hello <span ") || !strings.HasSuffix(md, ">world</span>**\n") {
-		t.Fatalf("export %q", md)
-	}
-	round := ImportMarkdown(md)
-	if len(round.Blocks[0].Runs) != 2 || !round.Blocks[0].Runs[0].Style.Bold ||
-		!round.Blocks[0].Runs[1].Style.Bold || round.Blocks[0].Runs[1].Style.Color != "red" ||
-		round.Blocks[0].Runs[1].Style.Highlight != "light-blue" {
-		t.Fatalf("roundtrip %+v", round.Blocks[0].Runs)
-	}
-	none := ""
-	e.Engine.SetTextColor(&none, &none)
-	for _, r := range e.Doc.Blocks[0].Runs {
-		if r.Style.Color != "" || r.Style.Highlight != "" {
-			t.Fatal("reset", r.Style)
-		}
 	}
 }
 
@@ -978,64 +843,6 @@ func TestFoldHidesSectionAndRevealsCaret(t *testing.T) {
 	}
 }
 
-func TestMergeCellsFromSelection(t *testing.T) {
-	e, tt := newTester("| a | b |\n|---|---|\n| c | d |")
-	focus(e, tt)
-	leaves := e.Doc.Leaves()
-	e.SetSelection(leaves[0].Start, leaves[3].End)
-	tt.Frame()
-	if err := tt.Click("合并单元格"); err != nil {
-		t.Fatal(err)
-	}
-	cell := e.Doc.Blocks[0].Children[0].Children[0]
-	if cell.ColSpan != 2 || cell.RowSpan != 2 || len(e.Doc.Leaves()) != 1 {
-		t.Fatal("merge", cell.ColSpan, cell.RowSpan)
-	}
-	tt.Frame()
-	var rect ui.Rect
-	for _, r := range e.rows {
-		if r.leaf.Block == cell {
-			rect = r.rect
-		}
-	}
-	table := e.decorations[len(e.decorations)-1]
-	if rect.W != table.rect.W || rect.H != table.rect.H {
-		t.Fatal("merged cell does not fill the table", rect, table.rect)
-	}
-	e.SplitCaretCell()
-	if len(e.Doc.Leaves()) != 4 {
-		t.Fatal("split")
-	}
-	leaves = e.Doc.Leaves()
-	e.SetSelection(leaves[0].Start, leaves[1].End)
-	tt.Frame()
-	tt.Click("单元格背景颜色")
-	if err := tt.Click("单元格背景：浅蓝"); err != nil {
-		t.Fatal(err)
-	}
-	if e.Doc.Blocks[0].Children[0].Children[1].Background != "light-blue" {
-		t.Fatal("cell background")
-	}
-}
-
-func TestCalloutEmoji(t *testing.T) {
-	e, tt := newTester("> [!TIP]\n> Keep going")
-	e.OpenColorPicker(e.Doc.Blocks[0].ID)
-	tt.Frame()
-	if err := tt.Click("图标：🎉"); err != nil {
-		t.Fatal(err)
-	}
-	if e.Doc.Blocks[0].Emoji != "🎉" {
-		t.Fatal("emoji", e.Doc.Blocks[0].Emoji)
-	}
-	e.OpenColorPicker(e.Doc.Blocks[0].ID)
-	tt.Frame()
-	tt.Click("使用颜色图标")
-	if e.Doc.Blocks[0].Emoji != "" || e.Doc.Blocks[0].Color != "green" {
-		t.Fatal("back to color icon")
-	}
-}
-
 func TestEnterBeforeHeadingUnderImage(t *testing.T) {
 	e, tt := newTester("![](photo.png)\n\n#### **四级标题**")
 	before := e.Doc.Clone()
@@ -1151,17 +958,14 @@ func TestBlockMenuFitsShortViewport(t *testing.T) {
 		paras = append(paras, fmt.Sprintf("Paragraph %d with enough text to scroll.", i))
 	}
 	e := New(strings.Join(paras, "\n\n"))
-	marks := map[string]string{}
+
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 
 		w := c.Size().Get().Width
 		View(e, Options{
-			Width:          w,
-			Theme:          c.Theme(),
-			Bookmarks:      marks,
-			ToggleBookmark: func(string) {},
-			BookmarkKey:    "⌘D",
+			Width: w,
+			Theme: c.Theme(),
 		})
 	}, 900, 650)
 	tt.Frame()
@@ -1195,7 +999,7 @@ func TestBlockMenuFitsShortViewport(t *testing.T) {
 	beforeCount := len(e.Doc.Blocks)
 	e.OpenBlockMenu(lastID, "")
 	tt.Frame()
-	for _, label := range []string{"一级标题", "缩进和对齐", "剪切", "复制", "创建副本", "删除", "上移", "下移", "添加书签", "在下方添加"} {
+	for _, label := range []string{"一级标题", "剪切", "复制", "创建副本", "删除", "上移", "下移", "在下方添加"} {
 		minH := float32(32)
 		if label == "一级标题" {
 			minH = 24
@@ -1204,7 +1008,7 @@ func TestBlockMenuFitsShortViewport(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	for _, label := range []string{"一级标题", "缩进和对齐", "剪切", "复制", "创建副本", "删除", "上移", "下移", "添加书签", "在下方添加"} {
+	for _, label := range []string{"一级标题", "剪切", "复制", "创建副本", "删除", "上移", "下移", "在下方添加"} {
 		minH := float32(32)
 		if label == "一级标题" {
 			minH = 24
@@ -1240,16 +1044,17 @@ func TestBlockMenuFitsShortViewport(t *testing.T) {
 	e.Scroll.SetY(1e6)
 	lastID = e.Doc.Blocks[len(e.Doc.Blocks)-1].ID
 	e.Engine.FocusBlock(lastID)
+	e.Engine.SetKind("bullet", 0)
 	e.Engine.Indent(1)
 	e.sync()
 	e.OpenBlockMenu(lastID, "indent")
 	tt.Frame()
-	for _, label := range []string{"左对齐", "居中对齐", "右对齐", "增加缩进", "减少缩进"} {
+	for _, label := range []string{"增加缩进", "减少缩进"} {
 		assertWithin(label, 32*0.95, 500, 620)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	for _, label := range []string{"左对齐", "居中对齐", "右对齐", "增加缩进", "减少缩进"} {
+	for _, label := range []string{"增加缩进", "减少缩进"} {
 		assertWithin(label, 32, 500, 620)
 	}
 	if err := tt.Click("减少缩进"); err != nil {
@@ -1340,136 +1145,6 @@ func TestBlockMenuFitsShortViewport(t *testing.T) {
 	if e.menuOpen {
 		t.Fatal("expected multi-block menu to close after clicking 下移")
 	}
-}
-
-func TestSlashAndCompletionMenusFollowArrowKeys(t *testing.T) {
-	e := New("")
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-
-		w := c.Size().Get().Width
-		View(e, Options{
-			Width:  w,
-			Theme:  c.Theme(),
-			Attach: func() {},
-			WikiSuggest: func(string) []WikiItem {
-				var out []WikiItem
-				for i := 1; i <= 8; i++ {
-					out = append(out, WikiItem{Name: fmt.Sprintf("Doc %d", i), Hint: "Space"})
-				}
-				return out
-			},
-			EmojiSuggest: func(string) []EmojiItem {
-				var out []EmojiItem
-				for i := 1; i <= 8; i++ {
-					out = append(out, EmojiItem{Emoji: "😀", Name: fmt.Sprintf("sm%d", i)})
-				}
-				return out
-			},
-		})
-	}, 900, 650)
-	tt.Frame()
-	focus(e, tt)
-
-	assertRowVisible := func(label string, minH, winW, winH float32) {
-		t.Helper()
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("missing %q", label)
-		}
-		if r.W <= 0 || r.H < minH || r.X < 0 || r.Y < 0 || r.X+r.W > winW || r.Y+r.H > winH {
-			t.Fatalf("%q rect %+v not fully visible in %gx%g (want H>=%g)", label, r, winW, winH, minH)
-		}
-	}
-
-	// 1. Slash menu: compact default layout fits all top-level entries cleanly on 900x650
-	// without scrolling; in a constrained short viewport, arrowing down/up scrolls items
-	// into full view and manual scroll stays put.
-	tt.Type("/")
-	tt.Advance(150 * time.Millisecond)
-	if !e.slashOpen {
-		t.Fatal("slash menu did not open")
-	}
-	assertRowVisible("一级标题", 24, 900, 650)
-	assertRowVisible("表格", 30, 900, 650)
-	assertRowVisible("折叠块", 30, 900, 650)
-	assertRowVisible("分栏", 30, 900, 650)
-	assertRowVisible("公式", 30, 900, 650)
-	assertRowVisible("链接到文档", 30, 900, 650)
-	assertRowVisible("图表与白板", 30, 900, 650)
-	if e.slashScroll.Y() != 0 {
-		t.Fatalf("expected compact slash menu without scroll on 900x650, got scroll.Y=%v", e.slashScroll.Y())
-	}
-
-	// Constrain viewport height so slash menu scrolls via inner Scroll container.
-	tt.Resize(900, 210)
-	tt.Advance(150 * time.Millisecond)
-	entries := e.slashEntries()
-	for i := 0; i < len(entries)-1; i++ {
-		tt.Key(0, ui.KeyDown)
-	}
-	tt.Frame()
-	if e.slashScroll.Y() <= 0 {
-		t.Fatalf("expected constrained slash menu to scroll down, got scroll.Y=%v", e.slashScroll.Y())
-	}
-	assertRowVisible("图表与白板", 30, 900, 210)
-
-	for i := 0; i < len(entries)-1; i++ {
-		tt.Key(0, ui.KeyUp)
-	}
-	tt.Frame()
-	if e.slashIndex != 0 {
-		t.Fatalf("expected slashIndex 0 after arrowing back up, got %d", e.slashIndex)
-	}
-	if e.slashScroll.Y() != 0 {
-		t.Fatalf("expected slashScroll.Y=0 at top, got %v", e.slashScroll.Y())
-	}
-	assertRowVisible("一级标题", 24, 900, 210)
-
-	e.slashScroll.SetY(40)
-	tt.Frame()
-	if e.slashScroll.Y() <= 0 {
-		t.Fatalf("expected manual slash scroll to persist, got %v", e.slashScroll.Y())
-	}
-
-	tt.Resize(900, 650)
-	tt.Frame()
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(0, ui.KeyBackspace)
-
-	// 2. Wiki completion menu: 9 items (8 suggestions + 新建文档) inside an 8-row scroll area.
-	tt.Type("[[new")
-	tt.Advance(150 * time.Millisecond)
-	if !e.wiki.open || len(e.wiki.items) != 9 {
-		t.Fatalf("expected 9 wiki items, open=%v len=%d", e.wiki.open, len(e.wiki.items))
-	}
-	for range 8 {
-		tt.Key(0, ui.KeyDown)
-	}
-	if e.wiki.scroll.Y() <= 0 {
-		t.Fatalf("expected wiki menu to scroll down, got %v", e.wiki.scroll.Y())
-	}
-	assertRowVisible("链接到 new", 36, 900, 650)
-
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Key(0, ui.KeyBackspace)
-
-	// 3. Emoji/mention completion menu in a short viewport (640x220).
-	tt.Resize(640, 220)
-	tt.Frame()
-	tt.Type(":sm")
-	tt.Advance(150 * time.Millisecond)
-	if !e.complete.open || len(e.complete.items) != 8 {
-		t.Fatalf("expected 8 emoji items, open=%v len=%d", e.complete.open, len(e.complete.items))
-	}
-	for range 7 {
-		tt.Key(0, ui.KeyDown)
-	}
-	if e.complete.scroll.Y() <= 0 {
-		t.Fatalf("expected complete menu to scroll down, got %v", e.complete.scroll.Y())
-	}
-	assertRowVisible(":sm8:", 34, 640, 220)
 }
 
 func TestLeftPlusHandleNeverClipped(t *testing.T) {
@@ -1688,295 +1363,6 @@ func TestPageWidthSwitchResetsTableMotion(t *testing.T) {
 	}
 }
 
-func TestSlashMenuPasteAndEmptyResultsDoNotBlockArrows(t *testing.T) {
-	t.Run("paste-after-slash-dismisses-menu", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/")
-		if !e.slashOpen {
-			t.Fatal("expected slash menu after typing /")
-		}
-		tt.SetClipboard("hello world")
-		tt.Key(ui.Cmd, ui.KeyV)
-		tt.Frame()
-		if e.slashOpen {
-			t.Fatal("expected paste after / to dismiss slash menu")
-		}
-		if e.Text() != "/hello world" {
-			t.Fatalf("unexpected text after paste: %q", e.Text())
-		}
-		end := e.Caret
-		tt.Key(0, ui.KeyLeft)
-		if e.Caret != end-1 {
-			t.Fatalf("KeyLeft did not move caret: got %d want %d", e.Caret, end-1)
-		}
-		tt.Key(0, ui.KeyRight)
-		if e.Caret != end {
-			t.Fatalf("KeyRight did not move caret: got %d want %d", e.Caret, end)
-		}
-		tt.Key(0, ui.KeyEnter)
-		if len(e.Doc.Blocks) != 2 {
-			t.Fatalf("KeyEnter did not insert block: %d", len(e.Doc.Blocks))
-		}
-	})
-
-	t.Run("empty-slash-results-allow-arrows-and-enter", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/zzz")
-		if !e.slashOpen || len(e.slashEntries()) != 0 || !tt.HasText("未能找到相关结果") {
-			t.Fatalf("expected empty slash menu, open=%v len=%d", e.slashOpen, len(e.slashEntries()))
-		}
-		end := e.Caret
-		tt.Key(0, ui.KeyLeft)
-		if e.Caret != end-1 {
-			t.Fatalf("KeyLeft swallowed on empty slash results: got %d want %d", e.Caret, end-1)
-		}
-		tt.Key(0, ui.KeyRight)
-		if e.Caret != end {
-			t.Fatalf("KeyRight swallowed on empty slash results: got %d want %d", e.Caret, end)
-		}
-		tt.Key(0, ui.KeyEnter)
-		if len(e.Doc.Blocks) != 2 || e.slashOpen {
-			t.Fatalf("KeyEnter swallowed on empty slash results: blocks=%d open=%v", len(e.Doc.Blocks), e.slashOpen)
-		}
-	})
-
-	t.Run("filtered-slash-list-allows-horizontal-caret-move", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/bg")
-		entries := e.slashEntries()
-		if !e.slashOpen || len(entries) == 0 || entries[0].grid {
-			t.Fatalf("expected filtered non-grid slash list, open=%v len=%d", e.slashOpen, len(entries))
-		}
-		end := e.Caret
-		tt.Key(0, ui.KeyLeft)
-		if e.Caret != end-1 || !e.slashOpen {
-			t.Fatalf("KeyLeft inside filtered query: caret=%d want=%d open=%v", e.Caret, end-1, e.slashOpen)
-		}
-		tt.Key(0, ui.KeyLeft)
-		tt.Key(0, ui.KeyLeft) // now at 0, before '/'
-		tt.Frame()
-		if e.Caret != 0 || e.slashOpen {
-			t.Fatalf("moving before / should close slash menu: caret=%d open=%v", e.Caret, e.slashOpen)
-		}
-	})
-
-	t.Run("empty-slash-query-keeps-grid-horizontal-arrows", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/")
-		if !e.slashOpen || e.slashIndex != 0 || !e.slashEntries()[0].grid {
-			t.Fatalf("expected grid slash menu at index 0, open=%v idx=%d", e.slashOpen, e.slashIndex)
-		}
-		tt.Key(0, ui.KeyRight)
-		if e.slashIndex != 1 {
-			t.Fatalf("expected KeyRight in icon grid to move slashIndex to 1, got %d", e.slashIndex)
-		}
-	})
-
-	t.Run("paste-methods-and-multiline-arrows-after-slash", func(t *testing.T) {
-		for _, tc := range []struct {
-			name string
-			run  func(tt *ui.Tester)
-		}{
-			{"cmd-v", func(tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyV) }},
-			{"menu-command", func(tt *ui.Tester) { tt.Command("paste") }},
-			{"paste-plain", func(tt *ui.Tester) { tt.Key(ui.Cmd|ui.Shift, ui.KeyV) }},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				e, tt := newTester("first line")
-				focus(e, tt)
-				e.SetSelection(e.Len(), e.Len())
-				tt.Key(0, ui.KeyEnter)
-				tt.Type("/")
-				if !e.slashOpen {
-					t.Fatal("expected slash menu after typing /")
-				}
-				tt.SetClipboard("code")
-				tc.run(tt)
-				tt.Frame()
-				if e.slashOpen {
-					t.Fatalf("%s did not dismiss slash menu", tc.name)
-				}
-				if got := e.Doc.Blocks[1].Text(); got != "/code" {
-					t.Fatalf("line 2 = %q, want /code", got)
-				}
-				// Typing more characters into the dismissed /code line must not reopen slash menu.
-				tt.Type("x")
-				tt.Frame()
-				if e.slashOpen {
-					t.Fatal("typing after paste resurrected slash menu")
-				}
-				line2End := e.Caret
-				tt.Key(0, ui.KeyLeft)
-				if e.Caret != line2End-1 {
-					t.Fatalf("KeyLeft blocked: caret=%d want=%d", e.Caret, line2End-1)
-				}
-				tt.Key(0, ui.KeyRight)
-				if e.Caret != line2End {
-					t.Fatalf("KeyRight blocked: caret=%d want=%d", e.Caret, line2End)
-				}
-				tt.Key(0, ui.KeyUp)
-				if e.Engine.LeafAt(e.Caret).Block.ID != e.Doc.Blocks[0].ID {
-					t.Fatalf("KeyUp did not move caret to block 0 (caret=%d)", e.Caret)
-				}
-				tt.Key(0, ui.KeyDown)
-				if e.Engine.LeafAt(e.Caret).Block.ID != e.Doc.Blocks[1].ID {
-					t.Fatalf("KeyDown did not move caret back to block 1 (caret=%d)", e.Caret)
-				}
-			})
-		}
-	})
-
-	t.Run("deleting-slash-allows-reopening-slash-menu", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/")
-		tt.SetClipboard("text")
-		tt.Key(ui.Cmd, ui.KeyV)
-		tt.Frame()
-		if e.slashOpen {
-			t.Fatal("expected slash menu dismissed on paste")
-		}
-		for range len("/text") {
-			tt.Key(0, ui.KeyBackspace)
-		}
-		tt.Frame()
-		tt.Type("/")
-		if !e.slashOpen {
-			t.Fatal("expected slash menu to open again after deleting /text and retyping /")
-		}
-	})
-
-	t.Run("multiline-paste-with-leading-slashes-stays-dismissed", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/")
-		tt.SetClipboard("alpha\n/etc/hosts")
-		tt.Key(ui.Cmd, ui.KeyV)
-		tt.Frame()
-		if e.slashOpen || len(e.Doc.Blocks) != 2 {
-			t.Fatalf("unexpected state after multiline paste: open=%v blocks=%d", e.slashOpen, len(e.Doc.Blocks))
-		}
-		tt.Type(" ")
-		tt.Frame()
-		if e.slashOpen {
-			t.Fatal("editing pasted second line opened slash menu")
-		}
-		tt.Key(0, ui.KeyUp)
-		if e.Engine.LeafAt(e.Caret).Block.ID != e.Doc.Blocks[0].ID {
-			t.Fatalf("KeyUp failed to move to block 0 (caret=%d)", e.Caret)
-		}
-		tt.Type("!")
-		tt.Frame()
-		if e.slashOpen {
-			t.Fatal("typing on pasted first line resurrected slash menu")
-		}
-	})
-
-	t.Run("escape-keeps-slash-dismissed-within-block-only", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/")
-		if !e.slashOpen {
-			t.Fatal("expected slash menu open")
-		}
-		tt.Key(0, ui.KeyEscape)
-		tt.Frame()
-		tt.Type("usr/local")
-		tt.Frame()
-		if e.slashOpen {
-			t.Fatal("typing after Escape in same block reopened slash menu")
-		}
-		tt.Key(0, ui.KeyEnter)
-		tt.Type("/")
-		if !e.slashOpen {
-			t.Fatal("expected slash menu to open on a new block")
-		}
-	})
-
-	t.Run("modified-arrows-not-swallowed-when-slash-open", func(t *testing.T) {
-		e, tt := newTester("")
-		focus(e, tt)
-		tt.Type("/co")
-		if !e.slashOpen || e.Caret != 3 {
-			t.Fatalf("expected /co with caret=3, open=%v caret=%d", e.slashOpen, e.Caret)
-		}
-		tt.Key(ui.Shift, ui.KeyLeft)
-		if e.Anchor != 3 || e.Caret != 2 {
-			t.Fatalf("Shift+Left swallowed by slash menu: anchor=%d caret=%d", e.Anchor, e.Caret)
-		}
-		// Return to collapsed caret so slash menu is open again, then verify Cmd+Left jumps to line start.
-		tt.Key(0, ui.KeyRight)
-		tt.Frame()
-		if !e.slashOpen || e.Anchor != 3 || e.Caret != 3 {
-			t.Fatalf("expected reopened slash menu at caret=3, open=%v anchor=%d caret=%d", e.slashOpen, e.Anchor, e.Caret)
-		}
-		tt.Key(ui.Cmd, ui.KeyLeft)
-		tt.Frame()
-		if e.Anchor != 0 || e.Caret != 0 || e.slashOpen {
-			t.Fatalf("Cmd+Left swallowed: anchor=%d caret=%d open=%v", e.Anchor, e.Caret, e.slashOpen)
-		}
-	})
-
-	t.Run("paste-dismisses-wiki-complete-and-paste-as-table", func(t *testing.T) {
-		e, tt := emojiTester("top line", false)
-		focus(e, tt)
-		e.SetSelection(e.Len(), e.Len())
-		tt.Key(0, ui.KeyEnter)
-		tt.Type("[[")
-		tt.Frame()
-		if !e.wiki.open {
-			t.Fatal("expected wiki menu open after [[")
-		}
-		tt.SetClipboard("周")
-		tt.Key(ui.Cmd, ui.KeyV)
-		tt.Frame()
-		if e.wiki.open {
-			t.Fatal("expected paste to dismiss wiki menu")
-		}
-		tt.Key(0, ui.KeyUp)
-		if e.Engine.LeafAt(e.Caret).Block.ID != e.Doc.Blocks[0].ID {
-			t.Fatalf("KeyUp blocked after wiki paste: caret=%d", e.Caret)
-		}
-		tt.Key(0, ui.KeyDown)
-		tt.Key(0, ui.KeyEnter)
-		tt.Type("@")
-		tt.Frame()
-		if !e.complete.open {
-			t.Fatal("expected completion menu open after @")
-		}
-		tt.SetClipboard("今")
-		tt.Key(ui.Cmd, ui.KeyV)
-		tt.Frame()
-		if e.complete.open {
-			t.Fatal("expected paste to dismiss completion menu")
-		}
-		tt.Key(0, ui.KeyUp)
-		if e.Engine.LeafAt(e.Caret).Block.ID != e.Doc.Blocks[1].ID {
-			t.Fatalf("KeyUp blocked after completion paste: caret=%d", e.Caret)
-		}
-
-		// PasteAsTable after "/" also dismisses the slash menu.
-		e.SetSelection(e.Len(), e.Len())
-		tt.Key(0, ui.KeyEnter)
-		tt.Type("/")
-		if !e.slashOpen {
-			t.Fatal("expected slash menu open before PasteAsTable")
-		}
-		tt.SetClipboard("col1\tcol2\n1\t2")
-		if !e.PasteAsTable() {
-			t.Fatal("PasteAsTable returned false")
-		}
-		tt.Frame()
-		if e.slashOpen {
-			t.Fatal("expected PasteAsTable to dismiss slash menu")
-		}
-	})
-}
-
 func TestVerticalArrowNavigation(t *testing.T) {
 	t.Run("headings-and-paragraphs", func(t *testing.T) {
 		md := "# asdas\n\n## dasd\n\nasdas\n\n## asdad\n\nasdasd\n\nasda"
@@ -2017,8 +1403,8 @@ func TestVerticalArrowNavigation(t *testing.T) {
 		}
 	})
 
-	t.Run("code-block-and-callout", func(t *testing.T) {
-		md := "before\n\n```go\nline1\nline2\n```\n\n> [!NOTE]\n> callout text\n\nafter"
+	t.Run("code-block-and-quote", func(t *testing.T) {
+		md := "before\n\n```go\nline1\nline2\n```\n\n> quoted text\n\nafter"
 		e, tt := newTester(md)
 		focus(e, tt)
 
@@ -2198,4 +1584,37 @@ func validUTF16Cursor(text string, target int) bool {
 		}
 	}
 	return pos == target
+}
+
+func TestTypewriterOutlineFocusAndInput(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		middle := "Middle" + strings.Repeat(" 长标题换行", 40)
+		e := New("# Start\n\n" + strings.Repeat("long body text\n\n", 230) + "## " + middle + "\n\n" + strings.Repeat("long body text\n\n", 220) + "## End")
+		tt := ui.NewTester(func() {
+			View(e, Options{Width: 1300, Theme: ui.Current().Theme(), Typewriter: true, Outline: true, SetOutline: func(bool) {}})
+		}, 1300, 650)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
+		tt.Frame()
+		for _, name := range []string{"End", "Start", middle} {
+			if err := tt.Click("跳到 " + name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(45 * time.Millisecond)
+			if got := e.LeafAt(e.Caret).Block.Text(); got != name {
+				t.Fatal(name, got)
+			}
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+		y := e.Scroll.Y()
+		r, _, ok := e.BoundsForRange(ui.TextInputRange{Start: e.Caret, End: e.Caret})
+		if !ok || math.Abs(float64(e.centerCaret(r)-y)) > 2 {
+			t.Fatal("center", y, r, e.viewport)
+		}
+		tt.Type("新")
+		tt.Advance(time.Second)
+		if got := e.LeafAt(e.Caret).Block.Text(); got != "新"+middle || math.Abs(float64(y-e.Scroll.Y())) > 2 {
+			t.Fatal(got, y, e.Scroll.Y())
+		}
+	}
 }

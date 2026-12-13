@@ -200,28 +200,7 @@ func (m *MarkdownSourceMap) refineAnchorAtByte(docBlk, srcBlk *document.Block, s
 				anchor.FromCaret = true
 			}
 		}
-	case "columns":
-		bestCol, bestChild := -1, -1
-		var bestSpan [2]int
-		for ci, srcCol := range srcBlk.Children {
-			if ci >= len(docBlk.Children) {
-				break
-			}
-			for bi, srcChild := range srcCol.Children {
-				if bi >= len(docBlk.Children[ci].Children) {
-					break
-				}
-				if csp, ok := m.spanOf(srcChild); ok {
-					if csp[0] <= targetByte {
-						bestCol, bestChild, bestSpan = ci, bi, csp
-					}
-				}
-			}
-		}
-		if bestCol >= 0 && bestChild >= 0 {
-			m.refineAnchorAtByte(docBlk.Children[bestCol].Children[bestChild], srcBlk.Children[bestCol].Children[bestChild], bestSpan, targetByte, anchor)
-		}
-	case "toggle", "blockquote":
+	case "blockquote":
 		childIdx := -1
 		var childSpan [2]int
 		for ci, srcChild := range srcBlk.Children {
@@ -283,15 +262,10 @@ func (m *MarkdownSourceMap) refineAnchorAtByte(docBlk, srcBlk *document.Block, s
 		anchor.LeafID = docBlk.ID
 		anchor.UTF16Off = utf16StartOfLine(docBlk.Text(), li)
 		anchor.FromCaret = true
-	case "heading", "paragraph", "bullet", "numbered", "task", "quote", "footnote", "callout":
+	case "heading", "paragraph", "bullet", "numbered", "task", "quote", "footnote":
 		plain := docBlk.Text()
 		start := sp[0]
-		if docBlk.Kind == "callout" {
-			start = skipCalloutMarkerLine(m.source, start, sp[1], plain)
-			if targetByte < start {
-				return
-			}
-		}
+
 		anchor.LeafID = docBlk.ID
 		anchor.FromCaret = true
 		anchor.UTF16Off = inlineUTF16AtSource(m.source[start:sp[1]], docBlk.Kind, plain, targetByte-start)
@@ -393,16 +367,7 @@ func (m *MarkdownSourceMap) narrowAnchorSpan(docBlk, srcBlk *document.Block, lea
 					return rowSpan, true
 				}
 			}
-		case "columns":
-			if colIdx, childIdx, ok := findColumnChildPath(docBlk, leafID); ok &&
-				colIdx < len(srcBlk.Children) && childIdx < len(srcBlk.Children[colIdx].Children) {
-				docChild := docBlk.Children[colIdx].Children[childIdx]
-				srcChild := srcBlk.Children[colIdx].Children[childIdx]
-				if childSpan, ok := m.narrowAnchorSpan(docChild, srcChild, leafID); ok {
-					return childSpan, true
-				}
-			}
-		case "toggle", "blockquote":
+		case "blockquote":
 			if leafID != docBlk.ID {
 				for i, child := range docBlk.Children {
 					if child != nil && (child.ID == leafID || blockContainsID(child, leafID)) && i < len(srcBlk.Children) {
@@ -496,19 +461,6 @@ func (m *MarkdownSourceMap) BlockLineSpans(doc *document.Document) []SourceBlock
 		})
 	}
 	return out
-}
-
-// FrontmatterEndLine returns the 0-based line index where YAML frontmatter
-// ends, or -1 when m has no frontmatter.
-func (m *MarkdownSourceMap) FrontmatterEndLine() int {
-	if m == nil || m.bodyOffset <= 0 || m.source == "" {
-		return -1
-	}
-	_, endLine, ok := byteSpanToLineRange(m.source, 0, m.bodyOffset)
-	if !ok {
-		return -1
-	}
-	return endLine
 }
 
 func trimSpanTrailingBlankLines(src string, start, end int) int {
@@ -676,16 +628,6 @@ func (m *MarkdownSourceMap) refineCaretOffset(docBlk, srcBlk *document.Block, sp
 			}
 		}
 		return sp[0]
-	case "columns":
-		if colIdx, childIdx, ok := findColumnChildPath(docBlk, leafID); ok &&
-			colIdx < len(srcBlk.Children) && childIdx < len(srcBlk.Children[colIdx].Children) {
-			srcChild := srcBlk.Children[colIdx].Children[childIdx]
-			docChild := docBlk.Children[colIdx].Children[childIdx]
-			if childSpan, ok := m.spanOf(srcChild); ok {
-				return m.refineCaretOffset(docChild, srcChild, childSpan, leafID, utf16Off)
-			}
-		}
-		return sp[0]
 	case "blockquote":
 		for i, child := range docBlk.Children {
 			if i < len(srcBlk.Children) && blockContainsID(child, leafID) {
@@ -707,9 +649,7 @@ func (m *MarkdownSourceMap) refineCaretOffset(docBlk, srcBlk *document.Block, sp
 	default:
 		plain := docBlk.Text()
 		if utf16Off <= 0 {
-			if docBlk.Kind == "callout" {
-				return skipCalloutMarkerLine(m.source, sp[0], sp[1], plain)
-			}
+
 			return sp[0]
 		}
 		plainOff := utf16ToByteOffset(plain, utf16Off)
@@ -944,22 +884,6 @@ func mapRawCaretToSource(src string, start, end int, plain string, utf16Off int)
 	return advanceRunesClamped(src, lr.start, lr.end, colRunes)
 }
 
-func skipCalloutMarkerLine(src string, start, end int, plain string) int {
-	if strings.HasPrefix(plain, "[!") {
-		return start
-	}
-	raw := src[start:end]
-	nl := strings.IndexByte(raw, '\n')
-	if nl < 0 {
-		return start
-	}
-	firstLine := strings.TrimSpace(strings.TrimLeft(raw[:nl], " \t>"))
-	if strings.HasPrefix(firstLine, "[!") && strings.Contains(firstLine, "]") {
-		return start + nl + 1
-	}
-	return start
-}
-
 func skipBlockPrefix(raw, kind string) int {
 	i := 0
 	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
@@ -973,17 +897,9 @@ func skipBlockPrefix(raw, kind string) int {
 		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
 			i++
 		}
-	case "quote", "callout":
+	case "quote":
 		for i < len(raw) && (raw[i] == '>' || raw[i] == ' ' || raw[i] == '\t') {
 			i++
-		}
-		if kind == "callout" && strings.HasPrefix(raw[i:], "[!") {
-			if closeIdx := strings.IndexByte(raw[i:], ']'); closeIdx > 0 && !strings.ContainsRune(raw[i:i+closeIdx], '\n') {
-				i += closeIdx + 1
-				for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
-					i++
-				}
-			}
 		}
 	case "bullet":
 		if i < len(raw) && (raw[i] == '-' || raw[i] == '*' || raw[i] == '+') {
@@ -1025,11 +941,6 @@ func skipBlockPrefix(raw, kind string) int {
 				}
 			}
 		}
-	case "toggle":
-		lower := strings.ToLower(raw[i:])
-		if idx := strings.Index(lower, "<summary>"); idx >= 0 {
-			i += idx + len("<summary>")
-		}
 	}
 	return i
 }
@@ -1041,9 +952,7 @@ func mapInlineCaretToSource(src string, bStart, bEnd int, kind, plain string, pl
 	if bStart >= bEnd || plainOff <= 0 {
 		return bStart
 	}
-	if kind == "callout" {
-		bStart = skipCalloutMarkerLine(src, bStart, bEnd, plain)
-	}
+
 	raw := src[bStart:bEnd]
 	pos := skipBlockPrefix(raw, kind)
 	for _, r := range plain[:min(plainOff, len(plain))] {
@@ -1083,7 +992,7 @@ func afterInlineRune(raw string, pos int, kind string, r rune) int {
 		}
 		if nl >= 0 {
 			pos += nl + 1
-			for pos < len(raw) && (raw[pos] == ' ' || raw[pos] == '\t' || raw[pos] == '>' && (kind == "quote" || kind == "callout")) {
+			for pos < len(raw) && (raw[pos] == ' ' || raw[pos] == '\t' || raw[pos] == '>' && (kind == "quote")) {
 				pos++
 			}
 		}
@@ -1453,4 +1362,11 @@ func firstLineNeedle(s string) string {
 		s = s[:cut]
 	}
 	return s
+}
+
+type SourceAnchor struct {
+	BlockID   string
+	LeafID    string
+	UTF16Off  int
+	FromCaret bool
 }

@@ -464,20 +464,6 @@ func cleanCSSValue(v string) string {
 	return strings.TrimSpace(v)
 }
 
-func isDefaultInkCSS(v string) bool {
-	v = cleanCSSValue(v)
-	switch v {
-	case "black", "windowtext", "auto", "initial", "inherit", "currentcolor":
-		return true
-	}
-	r, g, b, ok := parseHexRGB(v)
-	if !ok {
-		return false
-	}
-	hi, lo := max(r, max(g, b)), min(r, min(g, b))
-	return hi < 75 && hi-lo < 24
-}
-
 func applyCSSPropsStyle(props map[string]string, hasDataMark, includeHighlight bool, style document.Style) document.Style {
 	if len(props) == 0 {
 		return style
@@ -502,12 +488,10 @@ func applyCSSPropsStyle(props map[string]string, hasDataMark, includeHighlight b
 		for _, prop := range []string{"text-decoration", "text-decoration-line"} {
 			if td := cleanCSSValue(props[prop]); td != "" {
 				if td == "none" {
-					style.Underline = false
+
 					style.Strike = false
 				} else {
-					if strings.Contains(td, "underline") {
-						style.Underline = true
-					}
+
 					if strings.Contains(td, "line-through") {
 						style.Strike = true
 					}
@@ -515,55 +499,7 @@ func applyCSSPropsStyle(props map[string]string, hasDataMark, includeHighlight b
 			}
 		}
 	}
-	if va := cleanCSSValue(props["vertical-align"]); va != "" {
-		switch va {
-		case "super":
-			style.Script = "sup"
-		case "sub":
-			style.Script = "sub"
-		}
-	}
-	if col := props["color"]; col != "" {
-		if c := matchTextColorCSS(col, false); c != "" {
-			style.Color = c
-		} else if isDefaultInkCSS(col) {
-			style.Color = ""
-		}
-	}
-	if includeHighlight && style.Annotation != "highlight" {
-		bg := props["background-color"]
-		if bg == "" {
-			bg = props["background"]
-		}
-		if h := matchBackgroundCSS(bg); h != "" {
-			style.Highlight = h
-		}
-	}
 	return style
-}
-
-func matchBackgroundCSS(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	if h := matchHighlightCSS(raw); h != "" {
-		return h
-	}
-	// Shorthand CSS background (e.g. Excel's "#D9E1F2 none" or "rgb(217, 225, 242) none").
-	low := cleanCSSValue(raw)
-	if idx := strings.Index(low, "rgb"); idx >= 0 {
-		if end := strings.IndexByte(low[idx:], ')'); end > 0 {
-			if h := matchHighlightCSS(low[idx : idx+end+1]); h != "" {
-				return h
-			}
-		}
-	}
-	for _, field := range strings.Fields(low) {
-		if h := matchHighlightCSS(field); h != "" {
-			return h
-		}
-	}
-	return ""
 }
 
 func (h *htmlImporter) recordID(id string) {
@@ -687,15 +623,7 @@ func (h *htmlImporter) ensureCurBlock() {
 	if kind == "" {
 		kind = "paragraph"
 	}
-	align := ""
-	if kind == "paragraph" || kind == "heading" {
-		align = h.align
-	}
-	bg := ""
-	if document.AllowsBlockBackground(kind) {
-		bg = h.bg
-	}
-	h.cur = &document.Block{ID: document.NewID(), Kind: kind, Level: h.level, Indent: h.indent, Align: align, Background: bg}
+	h.cur = &document.Block{ID: document.NewID(), Kind: kind, Level: h.level, Indent: h.indent}
 	if h.checked != nil {
 		h.cur.Kind, h.cur.Checked = "task", *h.checked
 	}
@@ -714,28 +642,6 @@ func (h *htmlImporter) block(kind string, level int, inside func()) {
 	inside()
 	h.flush()
 	h.kind, h.level = saved, savedLevel
-}
-
-func (h *htmlImporter) withAlign(align string, explicit bool, inside func()) {
-	if !explicit {
-		inside()
-		return
-	}
-	saved := h.align
-	h.align = align
-	inside()
-	h.align = saved
-}
-
-func (h *htmlImporter) withBg(bg string, inside func()) {
-	if bg == "" {
-		inside()
-		return
-	}
-	saved := h.bg
-	h.bg = bg
-	inside()
-	h.bg = saved
 }
 
 func attr(n *html.Node, name string) string {
@@ -760,18 +666,11 @@ func styled(n *html.Node, style document.Style) document.Style {
 	if strings.Contains(css, "font-style:italic") {
 		style.Italic = true
 	}
-	if !hasDataMark && (strings.Contains(css, "text-decoration:underline") || strings.Contains(css, "text-decoration-line:underline")) {
-		style.Underline = true
-	}
+
 	if !hasDataMark && strings.Contains(css, "line-through") {
 		style.Strike = true
 	}
-	if strings.Contains(css, "vertical-align:super") {
-		style.Script = "sup"
-	}
-	if strings.Contains(css, "vertical-align:sub") {
-		style.Script = "sub"
-	}
+
 	return style
 }
 
@@ -810,34 +709,13 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 	if n.DataAtom == atom.A {
 		h.recordID(attr(n, "name"))
 	}
-	nodeBg := ""
+
 	if !h.inTableCell {
-		switch n.DataAtom {
-		case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Blockquote, atom.Li, atom.Summary, atom.Dt:
-			nodeBg = parseBlockBackground(n)
-		case atom.Div, atom.Center:
-			if bg := attr(n, "data-bg"); validStyleName(bg, document.TextHighlights) {
-				nodeBg = bg
-			}
-		}
-		prevHighlight := style.Highlight
-		style = applyNodeRichStyle(n, styled(n, style), false)
-		if (nodeBg != "" || isHTMLContainerElement(n.DataAtom)) && n.DataAtom != atom.Mark && attr(n, "data-highlight") == "" {
-			style.Highlight = prevHighlight
-		}
+		style = styled(n, style)
+
 	} else {
 		props := mergedNodeCSSProps(n, h.classes)
 		style = applyCSSPropsStyle(props, attr(n, "data-mark") != "", true, style)
-		if n.DataAtom == atom.Font {
-			if col := attr(n, "color"); col != "" {
-				if c := matchTextColorCSS(col, false); c != "" {
-					style.Color = c
-				} else if isDefaultInkCSS(col) {
-					style.Color = ""
-				}
-			}
-		}
-		style = applyNodeRichStyle(n, style, false)
 	}
 	switch n.DataAtom {
 	case atom.Head:
@@ -867,22 +745,22 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 	case atom.I, atom.Em, atom.Cite, atom.Var, atom.Dfn:
 		style.Italic = true
 	case atom.Sup:
-		style.Script = "sup"
+
 	case atom.Sub:
-		style.Script = "sub"
+
 	case atom.U, atom.Ins:
-		style.Underline = true
+
 	case atom.S, atom.Del, atom.Strike:
 		style.Strike = true
 	case atom.Kbd:
 		if !h.pre {
-			style.Kbd = true
+
 			style.Code = false
 		}
 	case atom.Code, atom.Samp, atom.Tt:
 		if !h.pre {
 			style.Code = true
-			style.Kbd = false
+
 		}
 	case atom.Q:
 		h.text("“", style)
@@ -904,12 +782,9 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 		return
 	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 		level := int(n.Data[1] - '0')
-		align, explicit := parseBlockAlignExplicit(n)
-		h.withBg(nodeBg, func() {
-			h.withAlign(align, explicit, func() {
-				h.block("heading", level, func() { h.children(n, style) })
-			})
-		})
+
+		h.block("heading", level, func() { h.children(n, style) })
+
 		return
 	case atom.Details:
 		if h.pre {
@@ -919,19 +794,9 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 			h.children(n, document.Style{})
 			return
 		}
-		detailsBg := parseBlockBackground(n)
-		align, explicit := parseBlockAlignExplicit(n)
-		h.withAlign(align, explicit, func() {
-			h.flush()
-			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				if c.Type == html.ElementNode && c.DataAtom == atom.Summary && detailsBg != "" {
-					h.withBg(detailsBg, func() { h.walk(c, style) })
-				} else {
-					h.walk(c, style)
-				}
-			}
-			h.flush()
-		})
+		h.flush()
+		h.children(n, style)
+		h.flush()
 		return
 	case atom.P, atom.Div, atom.Section, atom.Article, atom.Header, atom.Footer, atom.Main, atom.Aside, atom.Nav, atom.Figure, atom.Figcaption, atom.Dt, atom.Dd, atom.Address, atom.Center, atom.Summary, atom.Dl:
 		if h.pre {
@@ -946,25 +811,23 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 			case atom.Figcaption:
 				capStyle := style
 				capStyle.Italic = true
-				h.withBg(nodeBg, func() {
-					h.withAlign("center", true, func() {
-						h.block("paragraph", 0, func() { h.children(n, capStyle) })
-					})
-				})
+
+				h.block("paragraph", 0, func() { h.children(n, capStyle) })
+
 				return
 			case atom.Dt, atom.Summary:
 				dtStyle := style
 				dtStyle.Bold = true
-				h.withBg(nodeBg, func() {
-					h.block("paragraph", 0, func() { h.children(n, dtStyle) })
-				})
+
+				h.block("paragraph", 0, func() { h.children(n, dtStyle) })
+
 				return
 			case atom.Dd:
 				savedIndent := h.indent
 				h.indent = min(12, h.indent+1)
-				h.withBg(nodeBg, func() {
-					h.block("paragraph", 0, func() { h.children(n, style) })
-				})
+
+				h.block("paragraph", 0, func() { h.children(n, style) })
+
 				h.indent = savedIndent
 				return
 			}
@@ -986,44 +849,36 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 			h.pre = false
 			return
 		}
-		align, explicit := parseBlockAlignExplicit(n)
-		if n.DataAtom == atom.Center {
-			align, explicit = "center", true
+
+		if h.kind == "quote" || h.kind == "bullet" || h.kind == "numbered" {
+			// Paragraphs inside a quote or a list item stay what they are in.
+			h.flush()
+			h.children(n, style)
+			h.flush()
+			return
 		}
-		h.withBg(nodeBg, func() {
-			h.withAlign(align, explicit, func() {
-				if h.kind == "quote" || h.kind == "bullet" || h.kind == "numbered" {
-					// Paragraphs inside a quote or a list item stay what they are in.
-					h.flush()
-					h.children(n, style)
-					h.flush()
-					return
-				}
-				if h.kind == "" && !h.inTableCell && isBlankBreakParagraph(n) {
-					h.flush()
-					b := document.NewBlock("paragraph", "")
-					b.Align = h.align
-					b.Indent = h.indent
-					if document.AllowsBlockBackground(b.Kind) {
-						b.Background = h.bg
-					}
-					if isPlainEmptyParagraph(b) && h.blankRun >= maxExplicitBlankLines {
-						return
-					}
-					h.appendBlock(b)
-					return
-				}
-				h.block(h.kind, h.level, func() { h.children(n, style) })
-			})
-		})
+		if h.kind == "" && !h.inTableCell && isBlankBreakParagraph(n) {
+			h.flush()
+			b := document.NewBlock("paragraph", "")
+
+			b.Indent = h.indent
+
+			if isPlainEmptyParagraph(b) && h.blankRun >= maxExplicitBlankLines {
+				return
+			}
+			h.appendBlock(b)
+			return
+		}
+		h.block(h.kind, h.level, func() { h.children(n, style) })
+
 		return
 	case atom.Blockquote:
 		h.flush()
 		outer := h.blocks
 		h.blocks = nil
-		h.withBg(nodeBg, func() {
-			h.block("paragraph", 0, func() { h.children(n, style) })
-		})
+
+		h.block("paragraph", 0, func() { h.children(n, style) })
+
 		h.blocks = append(outer, quotedBlocks(h.blocks, document.NewID(), h.indent)...)
 		return
 	case atom.Pre:
@@ -1083,10 +938,8 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 		}
 		if src := htmlImgRemoteSrc(n); src != "" {
 			h.emitPastedImage(n, document.InlineImage{
-				URL:    src,
-				Alt:    attr(n, "alt"),
-				Width:  parseHTMLWidth(n),
-				Height: parseHTMLHeight(n),
+				URL: src,
+				Alt: attr(n, "alt"),
 			}, style)
 			return
 		}
@@ -1154,9 +1007,9 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 		saved, savedChecked, savedListStart := h.kind, h.checked, h.listStart
 		h.kind, h.checked, h.listStart = kind, taskState(n), 0
 		beforeLen := len(h.blocks)
-		h.withBg(nodeBg, func() {
-			h.children(n, style)
-		})
+
+		h.children(n, style)
+
 		h.flush()
 		h.kind, h.checked, h.listStart = saved, savedChecked, savedListStart
 		if liStart > 0 && len(h.blocks) > beforeLen {
@@ -1419,9 +1272,9 @@ func (h *htmlImporter) emitTableCaption(table *html.Node, style document.Style) 
 		if c.Type == html.ElementNode && c.DataAtom == atom.Caption {
 			capStyle := style
 			capStyle.Bold = true
-			h.withAlign("center", true, func() {
-				h.block("paragraph", 0, func() { h.children(c, capStyle) })
-			})
+
+			h.block("paragraph", 0, func() { h.children(c, capStyle) })
+
 			return
 		}
 	}
@@ -1501,9 +1354,9 @@ func columnsOfHTML(n *html.Node, classes map[string]map[string]string) *document
 		return nil
 	}
 	return &document.Block{
-		ID:       document.NewID(),
-		Kind:     "columns",
-		Widths:   parseDataWidthsAttr(attr(n, "data-widths"), len(cols)),
+		ID:   document.NewID(),
+		Kind: "columns",
+
 		Children: cols,
 	}
 }
@@ -1630,9 +1483,7 @@ func tableOfWithOptions(n *html.Node, exactWhitespace bool, classes map[string]m
 			if align := parseCellAlign(td, cellProps); align != "" {
 				cell.Align = align
 			}
-			if bg := parseCellBackgroundProps(td, cellProps); bg != "" {
-				cell.Background = bg
-			}
+
 			if colSpan > 1 {
 				cell.ColSpan = colSpan
 			}
@@ -1685,7 +1536,7 @@ func normalizeSimpleTableAlignment(table *document.Block) {
 	cols := len(table.Children[0].Children)
 	for _, row := range table.Children {
 		for _, cell := range row.Children {
-			if cell.ColSpan > 1 || cell.RowSpan > 1 || cell.Background != "" {
+			if cell.ColSpan > 1 || cell.RowSpan > 1 {
 				return
 			}
 		}
@@ -1755,21 +1606,6 @@ func parseHTMLHeight(n *html.Node) float32 {
 	return parseHTMLDimension(n, "height")
 }
 
-// parseImageAlign extracts an image's explicit horizontal alignment, keeping
-// "left" distinct from "" because block images default to centered.
-func parseImageAlign(n *html.Node) string {
-	a := strings.ToLower(strings.TrimSpace(attr(n, "align")))
-	if a == "" {
-		props := parseCSSProps(attr(n, "style"))
-		a = strings.ToLower(strings.TrimSpace(props["float"]))
-	}
-	switch a {
-	case "left", "center", "right":
-		return a
-	}
-	return ""
-}
-
 func parseHTMLInlineImage(img *html.Node) (document.InlineImage, string, bool) {
 	if img == nil || img.Type != html.ElementNode || img.DataAtom != atom.Img {
 		return document.InlineImage{}, "", false
@@ -1779,11 +1615,9 @@ func parseHTMLInlineImage(img *html.Node) (document.InlineImage, string, bool) {
 		return document.InlineImage{}, "", false
 	}
 	return document.InlineImage{
-		URL:    src,
-		Alt:    attr(img, "alt"),
-		Width:  parseHTMLWidth(img),
-		Height: parseHTMLHeight(img),
-	}, parseImageAlign(img), true
+		URL: src,
+		Alt: attr(img, "alt"),
+	}, "", true
 }
 
 func parseSrcsetFirstURL(srcset string) string {
@@ -1866,9 +1700,7 @@ func parsePictureInlineImage(pic *html.Node) (document.InlineImage, string, bool
 	align := ""
 	if imgNode != nil {
 		out.Alt = attr(imgNode, "alt")
-		out.Width = parseHTMLWidth(imgNode)
-		out.Height = parseHTMLHeight(imgNode)
-		align = parseImageAlign(imgNode)
+
 	}
 	return out, align, true
 }
@@ -1902,25 +1734,4 @@ func parseCellAlign(n *html.Node, props map[string]string) string {
 		}
 	}
 	return parseBlockAlign(n)
-}
-
-func parseCellBackground(n *html.Node) string {
-	return parseCellBackgroundProps(n, parseCSSProps(attr(n, "style")))
-}
-
-func parseCellBackgroundProps(n *html.Node, props map[string]string) string {
-	if bg := attr(n, "data-bg"); validStyleName(bg, document.TextHighlights) {
-		return bg
-	}
-	if props == nil {
-		props = parseCSSProps(attr(n, "style"))
-	}
-	raw := props["background-color"]
-	if raw == "" {
-		raw = props["background"]
-	}
-	if raw == "" {
-		raw = attr(n, "bgcolor")
-	}
-	return matchBackgroundCSS(raw)
 }

@@ -1,4 +1,4 @@
-// Package document owns ArcMD's versioned rich document model and editing
+// Package document owns Folio's document model and editing
 // transactions. It has no dependency on the window or drawing toolkit.
 package document
 
@@ -20,96 +20,18 @@ import (
 	"unicode/utf8"
 )
 
-// CurrentVersion is the format this ArcMD writes. Version 2 added the color
-// of callouts, version 3 the color and highlight of text, version 4 folded
-// headings and list items, cell backgrounds, merged cells and callout
-// emoji, version 5 the page's icon and cover, version 6 scripts, image widths
-// and footnotes, version 7 hand-drawn text annotations, version 8 toggle
-// blocks and the word goal, version 9 keyboard key marks, version 10 ordered
-// list start numbers, version 11 inline images, image heights, and text block
-// backgrounds, version 12 per-document heading numbering, and version 13
-// blockquotes with structured children. Older documents
-// are read and migrated in memory, and written back only when edited.
-const CurrentVersion = 13
-
-// HeadingNumberingKey stores the page's numbering preference in Markdown frontmatter.
-const HeadingNumberingKey = "arcmd-heading-numbering"
-
-// CoverGradients are the covers drawn rather than pictured, as
-// "gradient:name" in Document.Cover.
-var CoverGradients = []string{"dawn", "sea", "forest", "dusk", "sand", "ink"}
-
-// CalloutColors are the colors a callout may have, after GitHub's alerts so
-// Markdown keeps them: "" is a note, the default.
-var CalloutColors = []string{"", "green", "purple", "yellow", "red"}
-
-// TextColors are the colors text may have; TextHighlights the colors it
-// may be marked with, light before strong.
-var (
-	TextColors     = []string{"gray", "red", "orange", "yellow", "green", "blue", "purple"}
-	TextHighlights = []string{"light-gray", "light-red", "light-orange", "light-yellow", "light-green", "light-blue", "light-purple",
-		"medium-gray", "gray", "red", "orange", "yellow", "green", "blue", "purple"}
-)
-
-// Annotations are the hand-drawn marks text may carry, after Opensource UI's
-// AnnotatedText: drawn over the text, except a highlight, drawn under it.
-var Annotations = []string{"wavy", "circle", "highlight", "underline", "line", "dotted", "double",
-	"strike", "cross", "arrow", "bracket", "box"}
-
-func oneOf(value string, set []string) bool {
-	for _, v := range set {
-		if v == value {
-			return true
-		}
-	}
-	return false
-}
-
-func validCalloutColor(color string) bool {
-	for _, c := range CalloutColors {
-		if c == color {
-			return true
-		}
-	}
-	return false
-}
-
-// AllowsBlockBackground reports whether a non-cell block kind may carry a
-// block background tint.
-func AllowsBlockBackground(kind string) bool {
-	switch kind {
-	case "paragraph", "heading", "bullet", "numbered", "task", "quote", "toggle", "footnote":
-		return true
-	default:
-		return false
-	}
-}
-
-// AllowsBackground reports whether a block kind may carry Background (either
-// a table cell fill or a text block background).
-func AllowsBackground(kind string) bool {
-	return kind == "cell" || AllowsBlockBackground(kind)
-}
+// CurrentVersion identifies the in-process clipboard schema. Markdown has no version field.
+const CurrentVersion = 1
 
 type Style struct {
-	NoMath    bool   `json:"noMath,omitempty"` // Literal dollar signs from Markdown escapes.
-	Script    string `json:"script,omitempty"` // "sup" or "sub" (version 6).
-	Bold      bool   `json:"bold,omitempty"`
-	Italic    bool   `json:"italic,omitempty"`
-	Underline bool   `json:"underline,omitempty"`
-	Strike    bool   `json:"strike,omitempty"`
-	Code      bool   `json:"code,omitempty"`
-	Kbd       bool   `json:"kbd,omitempty"` // Keyboard key mark (version 9).
-	Link      string `json:"link,omitempty"`
-	// Color and Highlight name a text color and a highlight, one of
-	// TextColors and TextHighlights (version 3).
-	Color     string `json:"color,omitempty"`
-	Highlight string `json:"highlight,omitempty"`
-	// Annotation is a hand-drawn mark, one of Annotations, in
-	// AnnotationColor, one of TextColors, or its own color when ""
-	// (version 7).
-	Annotation      string `json:"annotation,omitempty"`
-	AnnotationColor string `json:"annotationColor,omitempty"`
+	NoMath bool `json:"noMath,omitempty"` // "sup" or "sub" (version 6).
+	Bold   bool `json:"bold,omitempty"`
+	Italic bool `json:"italic,omitempty"`
+
+	Strike bool `json:"strike,omitempty"`
+	Code   bool `json:"code,omitempty"`
+	// Keyboard key mark (version 9).
+	Link string `json:"link,omitempty"`
 }
 
 // InlineImagePlaceholder is the single UTF-16 object replacement character
@@ -121,10 +43,8 @@ const InlineImagePlaceholder = "\ufffc"
 // slices value-comparable and prevents typed text next to an image from
 // inheriting image attributes.
 type InlineImage struct {
-	URL    string  `json:"url,omitempty"`
-	Alt    string  `json:"alt,omitempty"`
-	Width  float32 `json:"width,omitempty"`
-	Height float32 `json:"height,omitempty"`
+	URL string `json:"url,omitempty"`
+	Alt string `json:"alt,omitempty"`
 }
 
 func (img InlineImage) IsZero() bool { return img == (InlineImage{}) }
@@ -143,13 +63,6 @@ func InlineImageRun(img InlineImage, style Style) Run {
 	return Run{Text: InlineImagePlaceholder, Style: style, Image: img}
 }
 
-// ListPlacement retains view-only Markdown container information when the
-// editor flattens a list. Native documents retain the original ImportSource.
-type ListPlacement struct {
-	Depth int
-	Item  bool // an otherwise empty item represented by its content block
-}
-
 // InlineComment preserves an inline HTML comment ("<!-- ... -->") hidden from
 // rendered prose at UTF-16 Offset within a leaf block's text so edits elsewhere
 // in the block never drop the comment on Markdown export (version 9).
@@ -159,35 +72,27 @@ type InlineComment struct {
 }
 
 type Block struct {
-	MapList     *ListPlacement  `json:"-"`
-	RawSpacer   bool            `json:"-"`                     // Transient import provenance for standalone HTML spacers (e.g. <br>).
-	ImageWidth  float32         `json:"imageWidth,omitempty"`  // Preferred DIP width; zero is natural.
-	ImageHeight float32         `json:"imageHeight,omitempty"` // Preferred DIP height; zero is natural (version 11).
-	NoteLabel   string          `json:"noteLabel,omitempty"`   // Footnote definition label (version 6).
-	ID          string          `json:"id"`
-	Kind        string          `json:"kind"`
-	Runs        []Run           `json:"runs,omitempty"`
-	Comments    []InlineComment `json:"comments,omitempty"` // Preserved inline HTML comments (version 9).
-	Level       int             `json:"level,omitempty"`
-	Indent      int             `json:"indent,omitempty"`
-	Start       int             `json:"start,omitempty"`
-	Checked     bool            `json:"checked,omitempty"`
-	Language    string          `json:"language,omitempty"`
-	URL         string          `json:"url,omitempty"`
-	Align       string          `json:"align,omitempty"`
-	Widths      []float32       `json:"widths,omitempty"`
-	// Color is a callout's color, one of CalloutColors (version 2).
-	Color string `json:"color,omitempty"`
+	RawSpacer bool            `json:"-"`                   // Preferred DIP height; zero is natural (version 11).
+	NoteLabel string          `json:"noteLabel,omitempty"` // Footnote definition label (version 6).
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"`
+	Runs      []Run           `json:"runs,omitempty"`
+	Comments  []InlineComment `json:"comments,omitempty"` // Preserved inline HTML comments (version 9).
+	Level     int             `json:"level,omitempty"`
+	Indent    int             `json:"indent,omitempty"`
+	Start     int             `json:"start,omitempty"`
+	Checked   bool            `json:"checked,omitempty"`
+	Language  string          `json:"language,omitempty"`
+	URL       string          `json:"url,omitempty"`
+	Align     string          `json:"align,omitempty"`
+	Widths    []float32       `json:"widths,omitempty"`
+
 	// Folded is the saved fold state. On a toggle it is the authored default.
 	Folded bool `json:"folded,omitempty"`
-	// Background is a table cell's (version 4) or text block's (version 11)
-	// fill, one of TextHighlights; ColSpan and RowSpan merge a cell with the
-	// cells right of and below it, which then stay empty and out of the text.
-	Background string `json:"background,omitempty"`
-	ColSpan    int    `json:"colspan,omitempty"`
-	RowSpan    int    `json:"rowspan,omitempty"`
-	// Emoji is a callout's icon in place of its color's (version 4).
-	Emoji    string   `json:"emoji,omitempty"`
+
+	ColSpan int `json:"colspan,omitempty"`
+	RowSpan int `json:"rowspan,omitempty"`
+
 	Children []*Block `json:"children,omitempty"`
 }
 
@@ -195,19 +100,7 @@ type Document struct {
 	Format  string   `json:"format"`
 	Version int      `json:"version"`
 	Blocks  []*Block `json:"blocks"`
-	// Icon is the page's icon, an emoji above its title; Cover the band
-	// above both: "gradient:name" of CoverGradients, or a picture beside
-	// the document, as an image block's URL (version 5).
-	Icon  string `json:"icon,omitempty"`
-	Cover string `json:"cover,omitempty"`
-	// CoverY is which part of a picture cover taller than its band shows:
-	// 0 its middle, -1 its top, 1 its bottom.
-	CoverY float64 `json:"coverY,omitempty"`
-	// Goal is how many words the writer means the page to reach, 0 for
-	// none (version 8).
-	Goal int `json:"goal,omitempty"`
-	// HeadingNumbering enables generated section numbers in the editor.
-	HeadingNumbering bool `json:"headingNumbering,omitempty"`
+
 	// Frontmatter holds user YAML frontmatter keys preserved across Markdown
 	// round-trips outside ArcMD's own page metadata.
 	Frontmatter string `json:"frontmatter,omitempty"`
@@ -240,11 +133,11 @@ func NewID() string {
 }
 
 func NewBlock(kind, text string) *Block {
-	return &Block{ID: NewID(), Kind: kind, Folded: kind == "toggle", Runs: []Run{{Text: text}}}
+	return &Block{ID: NewID(), Kind: kind, Runs: []Run{{Text: text}}}
 }
 
 func New() *Document {
-	return &Document{Format: "arcmd", Version: CurrentVersion, Blocks: []*Block{NewBlock("paragraph", "")}}
+	return &Document{Format: "folio", Version: CurrentVersion, Blocks: []*Block{NewBlock("paragraph", "")}}
 }
 
 func RunsVisibleText(runs []Run) string {
@@ -313,10 +206,6 @@ func Decode(text string) (*Document, error) {
 	if decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("document: trailing data")
 	}
-	if err := d.migrate(); err != nil {
-		return nil, err
-	}
-	d.linkFiles()
 	if err := d.Validate(); err != nil {
 		return nil, err
 	}
@@ -393,179 +282,6 @@ func (d *Document) linkFiles() {
 // migrate brings a document of an older version to CurrentVersion. A
 // version 1 document has no colors; one that claims them is refused rather
 // than guessed at.
-func (d *Document) migrate() error {
-	if d.Format != "arcmd" || d.Version < 1 || d.Version >= CurrentVersion {
-		return nil
-	}
-	// A field an older version did not have means the file is damaged, not
-	// newer: refuse it rather than guess.
-	var blockColor, textColor func([]*Block) bool
-	blockColor = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b != nil && (b.Color != "" || blockColor(b.Children)) {
-				return true
-			}
-		}
-		return false
-	}
-	textColor = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b == nil {
-				continue
-			}
-			for _, r := range b.Runs {
-				if r.Style.Color != "" || r.Style.Highlight != "" {
-					return true
-				}
-			}
-			if textColor(b.Children) {
-				return true
-			}
-		}
-		return false
-	}
-	if d.Version < 2 && blockColor(d.Blocks) {
-		return errors.New("document: version 1 has no block colors")
-	}
-	if d.Version < 3 && textColor(d.Blocks) {
-		return fmt.Errorf("document: version %d has no text colors", d.Version)
-	}
-	var newer func([]*Block) bool
-	newer = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b != nil && (b.Folded || b.Background != "" || b.ColSpan != 0 || b.RowSpan != 0 || b.Emoji != "" || newer(b.Children)) {
-				return true
-			}
-		}
-		return false
-	}
-	if d.Version < 4 && newer(d.Blocks) {
-		return fmt.Errorf("document: version %d has no folds, cell styles or emoji", d.Version)
-	}
-	if d.Version < 5 && (d.Icon != "" || d.Cover != "" || d.CoverY != 0) {
-		return fmt.Errorf("document: version %d has no page icon or cover", d.Version)
-	}
-	var v6 func([]*Block) bool
-	v6 = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b != nil {
-				if b.ImageWidth != 0 || b.NoteLabel != "" || b.Kind == "footnote" || v6(b.Children) {
-					return true
-				}
-				for _, r := range b.Runs {
-					if r.Style.Script != "" || r.Style.NoMath {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	}
-	if d.Version < 6 && v6(d.Blocks) {
-		return errors.New("document: scripts, image widths and footnotes require version 6")
-	}
-	var v7 func([]*Block) bool
-	v7 = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b == nil {
-				continue
-			}
-			for _, r := range b.Runs {
-				if r.Style.Annotation != "" || r.Style.AnnotationColor != "" {
-					return true
-				}
-			}
-			if v7(b.Children) {
-				return true
-			}
-		}
-		return false
-	}
-	if d.Version < 7 && v7(d.Blocks) {
-		return errors.New("document: annotations require version 7")
-	}
-	if d.Version < 8 && (hasBlockKind(d.Blocks, "toggle") || d.Goal != 0) {
-		return errors.New("document: toggle blocks and word goals require version 8")
-	}
-	var v9 func([]*Block) bool
-	v9 = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b == nil {
-				continue
-			}
-			if len(b.Comments) > 0 {
-				return true
-			}
-			for _, r := range b.Runs {
-				if r.Style.Kbd {
-					return true
-				}
-			}
-			if v9(b.Children) {
-				return true
-			}
-		}
-		return false
-	}
-	if d.Version < 9 && v9(d.Blocks) {
-		return errors.New("document: keyboard keys and inline comments require version 9")
-	}
-	var v10 func([]*Block) bool
-	v10 = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b != nil && (b.Start != 0 || v10(b.Children)) {
-				return true
-			}
-		}
-		return false
-	}
-	if d.Version < 10 && v10(d.Blocks) {
-		return errors.New("document: ordered list start values require version 10")
-	}
-	var v11 func([]*Block) bool
-	v11 = func(blocks []*Block) bool {
-		for _, b := range blocks {
-			if b == nil {
-				continue
-			}
-			if b.ImageHeight != 0 || (b.Background != "" && b.Kind != "cell") {
-				return true
-			}
-			for _, r := range b.Runs {
-				if !r.Image.IsZero() {
-					return true
-				}
-			}
-			if v11(b.Children) {
-				return true
-			}
-		}
-		return false
-	}
-	if d.Version < 11 && v11(d.Blocks) {
-		return errors.New("document: inline images, image heights and block backgrounds require version 11")
-	}
-	// The first implementation of heading numbering wrote numbered v11 files.
-	// Keep those readable along with ordinary v11 documents.
-	if d.Version < 11 && d.HeadingNumbering {
-		return errors.New("document: unsupported heading numbering in this document version")
-	}
-	if d.Version < 13 && hasBlockKind(d.Blocks, "blockquote") {
-		return errors.New("document: structured blockquotes require version 13")
-	}
-	d.Version = CurrentVersion
-	return nil
-}
-
-func hasBlockKind(blocks []*Block, kind string) bool {
-	for _, b := range blocks {
-		if b != nil && (b.Kind == kind || hasBlockKind(b.Children, kind)) {
-			return true
-		}
-	}
-	return false
-}
-
 func (d *Document) Encode() (string, error) {
 	if err := d.Validate(); err != nil {
 		return "", err
@@ -645,23 +361,19 @@ func (dh *docHasher) runs(runs []Run) {
 		dh.str(r.Text)
 		st := &r.Style
 		dh.bool(st.NoMath)
-		dh.str(st.Script)
+
 		dh.bool(st.Bold)
 		dh.bool(st.Italic)
-		dh.bool(st.Underline)
+
 		dh.bool(st.Strike)
 		dh.bool(st.Code)
-		dh.bool(st.Kbd)
+
 		dh.str(st.Link)
-		dh.str(st.Color)
-		dh.str(st.Highlight)
-		dh.str(st.Annotation)
-		dh.str(st.AnnotationColor)
+
 		img := &r.Image
 		dh.str(img.URL)
 		dh.str(img.Alt)
-		dh.float32(img.Width)
-		dh.float32(img.Height)
+
 	}
 }
 
@@ -676,11 +388,7 @@ func (dh *docHasher) comments(comments []InlineComment) {
 func (dh *docHasher) docHeader(d *Document) {
 	dh.str(d.Format)
 	dh.uint64(uint64(d.Version))
-	dh.str(d.Icon)
-	dh.str(d.Cover)
-	dh.float64(d.CoverY)
-	dh.uint64(uint64(d.Goal))
-	dh.bool(d.HeadingNumbering)
+
 	dh.str(d.Frontmatter)
 	dh.str(d.ImportSource)
 	dh.uint64(uint64(len(d.Blocks)))
@@ -692,8 +400,7 @@ func (dh *docHasher) block(b *Block, includeLeafRuns bool, leafOverrides map[str
 		return
 	}
 	dh.bool(true)
-	dh.float32(b.ImageWidth)
-	dh.float32(b.ImageHeight)
+
 	dh.str(b.NoteLabel)
 	dh.str(b.ID)
 	dh.str(b.Kind)
@@ -725,12 +432,12 @@ func (dh *docHasher) block(b *Block, includeLeafRuns bool, leafOverrides map[str
 	for _, w := range b.Widths {
 		dh.float32(w)
 	}
-	dh.str(b.Color)
+
 	dh.bool(b.Folded)
-	dh.str(b.Background)
+
 	dh.uint64(uint64(b.ColSpan))
 	dh.uint64(uint64(b.RowSpan))
-	dh.str(b.Emoji)
+
 	dh.uint64(uint64(len(b.Children)))
 	for _, child := range b.Children {
 		dh.block(child, includeLeafRuns, leafOverrides)
@@ -815,9 +522,7 @@ func SameDocument(a, b *Document) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	if a.Format != b.Format || a.Version != b.Version || a.Icon != b.Icon ||
-		a.Cover != b.Cover || a.CoverY != b.CoverY || a.Goal != b.Goal ||
-		a.HeadingNumbering != b.HeadingNumbering ||
+	if a.Format != b.Format || a.Version != b.Version ||
 		a.Frontmatter != b.Frontmatter || a.ImportSource != b.ImportSource ||
 		len(a.Blocks) != len(b.Blocks) {
 		return false
@@ -838,14 +543,12 @@ func SameBlock(a, b *Block) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	if a.ImageWidth != b.ImageWidth || a.ImageHeight != b.ImageHeight || a.NoteLabel != b.NoteLabel ||
+	if a.NoteLabel != b.NoteLabel ||
 		a.ID != b.ID || a.Kind != b.Kind ||
 		a.Level != b.Level || a.Indent != b.Indent || a.Start != b.Start ||
 		a.Checked != b.Checked || a.Language != b.Language ||
-		a.URL != b.URL || a.Align != b.Align ||
-		a.Color != b.Color || a.Folded != b.Folded ||
-		a.Background != b.Background || a.ColSpan != b.ColSpan ||
-		a.RowSpan != b.RowSpan || a.Emoji != b.Emoji ||
+		a.URL != b.URL || a.Align != b.Align || a.Folded != b.Folded || a.ColSpan != b.ColSpan ||
+		a.RowSpan != b.RowSpan ||
 		len(a.Widths) != len(b.Widths) || len(a.Runs) != len(b.Runs) ||
 		len(a.Comments) != len(b.Comments) || len(a.Children) != len(b.Children) {
 		return false
@@ -886,20 +589,11 @@ func (d *Document) Validate() error {
 }
 
 func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
-	if d.Format != "arcmd" || d.Version != CurrentVersion {
-		return fmt.Errorf("document: unsupported format %q version %d", d.Format, d.Version)
+	if d.Format != "folio" || d.Version != CurrentVersion {
+		return errors.New("document: unknown clipboard schema")
 	}
 	if len(d.Blocks) == 0 {
 		return errors.New("document: missing content")
-	}
-	if len(d.Icon) > 32 || strings.ContainsAny(d.Icon, "\n\r") {
-		return errors.New("document: invalid page icon")
-	}
-	if !ValidCover(d.Cover) || !(d.CoverY >= -1 && d.CoverY <= 1) {
-		return errors.New("document: invalid cover")
-	}
-	if d.Goal < 0 || d.Goal > 1000000 {
-		return errors.New("document: invalid word goal")
 	}
 	ids := make(map[string]struct{}, countBlocks(d.Blocks))
 	var visit func(*Block, string, int) error
@@ -923,34 +617,14 @@ func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
 		if b.Align != "" && b.Align != "left" && b.Align != "center" && b.Align != "right" {
 			return errors.New("document: invalid alignment")
 		}
-		if b.Color != "" && (b.Kind != "callout" || !validCalloutColor(b.Color)) {
-			return errors.New("document: invalid block color")
-		}
 		if b.Folded && !canHoldFold(b) {
 			return errors.New("document: only headings and list items fold")
 		}
 		if (b.ColSpan != 0 || b.RowSpan != 0) && b.Kind != "cell" {
 			return errors.New("document: cell attributes outside a cell")
 		}
-		if b.Background != "" {
-			if !AllowsBackground(b.Kind) {
-				return errors.New("document: background on unsupported block kind")
-			}
-			if !oneOf(b.Background, TextHighlights) {
-				return errors.New("document: invalid background")
-			}
-		}
 		if b.ColSpan < 0 || b.RowSpan < 0 || b.ColSpan > 64 || b.RowSpan > 64 {
 			return errors.New("document: invalid cell span")
-		}
-		if b.Emoji != "" && (b.Kind != "callout" || len(b.Emoji) > 32) {
-			return errors.New("document: invalid callout emoji")
-		}
-		if !(b.ImageWidth >= 0 && b.ImageWidth <= 10000) || b.ImageWidth != 0 && b.Kind != "image" {
-			return errors.New("document: invalid image width")
-		}
-		if !(b.ImageHeight >= 0 && b.ImageHeight <= 10000) || b.ImageHeight != 0 && b.Kind != "image" {
-			return errors.New("document: invalid image height")
 		}
 		if b.Kind == "footnote" && (b.NoteLabel == "" || len(b.NoteLabel) > 1000 || strings.ContainsAny(b.NoteLabel, "[]\n\r\t ")) || b.Kind != "footnote" && b.NoteLabel != "" {
 			return errors.New("document: invalid footnote label")
@@ -962,23 +636,11 @@ func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
 			}
 		}
 		for _, r := range runs {
-			if r.Style.Script != "" && r.Style.Script != "sup" && r.Style.Script != "sub" {
-				return errors.New("document: invalid script")
-			}
-			if r.Style.Color != "" && !oneOf(r.Style.Color, TextColors) || r.Style.Highlight != "" && !oneOf(r.Style.Highlight, TextHighlights) {
-				return errors.New("document: invalid text color")
-			}
-			if r.Style.Annotation != "" && !oneOf(r.Style.Annotation, Annotations) ||
-				r.Style.AnnotationColor != "" && (r.Style.Annotation == "" || !oneOf(r.Style.AnnotationColor, TextColors)) {
-				return errors.New("document: invalid annotation")
-			}
 			if !r.Image.IsZero() {
 				if len(b.Children) > 0 || !AllowsInlineComments(b.Kind) {
 					return errors.New("document: inline image not allowed in block")
 				}
-				if r.Image.URL == "" || r.Text != InlineImagePlaceholder ||
-					!(r.Image.Width >= 0 && r.Image.Width <= 10000) ||
-					!(r.Image.Height >= 0 && r.Image.Height <= 10000) {
+				if r.Image.URL == "" || r.Text != InlineImagePlaceholder {
 					return errors.New("document: invalid inline image")
 				}
 			}
@@ -1022,27 +684,6 @@ func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
 					return errors.New("document: invalid table cell")
 				}
 			}
-		case "columns":
-			if len(b.Children) < 2 || len(b.Children) > 5 {
-				return errors.New("document: invalid columns")
-			}
-			for _, column := range b.Children {
-				if column == nil || column.Kind != "column" {
-					return errors.New("document: invalid column")
-				}
-			}
-			if len(b.Widths) != 0 && len(b.Widths) != len(b.Children) {
-				return errors.New("document: invalid column widths")
-			}
-			for _, width := range b.Widths {
-				if width <= 0 || width > 10000 {
-					return errors.New("document: invalid column width")
-				}
-			}
-		case "column":
-			if parent != "columns" || len(b.Children) == 0 {
-				return errors.New("document: invalid column content")
-			}
 		case "blockquote":
 			if len(b.Children) == 0 || len(b.Runs) != 0 {
 				return errors.New("document: invalid blockquote content")
@@ -1051,11 +692,11 @@ func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
 			if parent != "row" {
 				return errors.New("document: cell outside row")
 			}
-		case "paragraph", "heading", "quote", "bullet", "numbered", "task", "code", "callout", "image", "rule", "raw", "math", "footnote", "toggle":
+		case "paragraph", "heading", "quote", "bullet", "numbered", "task", "code", "image", "rule", "raw", "math", "footnote":
 		default:
 			return fmt.Errorf("document: unsupported block %q", b.Kind)
 		}
-		if b.Kind != "table" && b.Kind != "row" && b.Kind != "columns" && b.Kind != "column" && b.Kind != "blockquote" && len(b.Children) != 0 {
+		if b.Kind != "table" && b.Kind != "row" && b.Kind != "blockquote" && len(b.Children) != 0 {
 			return errors.New("document: text block contains children")
 		}
 		for _, child := range b.Children {
@@ -1146,26 +787,6 @@ func PreviousListNumber(blocks []*Block, index int) (prevNum int, adjacent bool)
 		onlyDeeper = false
 	}
 	return 0, false
-}
-
-// ValidCover reports whether a cover is one Document.Cover may hold: none,
-// a gradient of CoverGradients, or a relative path beside the document.
-func ValidCover(cover string) bool {
-	if cover == "" {
-		return true
-	}
-	if name, ok := strings.CutPrefix(cover, "gradient:"); ok {
-		return oneOf(name, CoverGradients)
-	}
-	if len(cover) > 1024 || strings.Contains(cover, ":") || strings.HasPrefix(cover, "/") || strings.ContainsAny(cover, "\n\r\\") {
-		return false
-	}
-	for _, part := range strings.Split(cover, "/") {
-		if part == ".." {
-			return false
-		}
-	}
-	return true
 }
 
 // Len and ByteOffset bridge the model's UTF-8 storage and native UTF-16 ranges.
@@ -1289,6 +910,7 @@ func (d *Document) Leaves() []Leaf {
 				inner := covered
 				if block.Kind == "table" {
 					inner = CoveredCells(block)
+
 				}
 				walk(&block.Children, top, inner)
 				continue
@@ -1320,6 +942,7 @@ func (d *Document) PlainText() string {
 				inner := covered
 				if block.Kind == "table" {
 					inner = CoveredCells(block)
+
 				}
 				walk(block.Children, inner)
 				continue
@@ -1368,6 +991,7 @@ func (d *Document) PlainTextAndCodeSpans() (string, [][2]int) {
 				inner := covered
 				if block.Kind == "table" {
 					inner = CoveredCells(block)
+
 				}
 				walk(block.Children, inner)
 				continue
@@ -1387,7 +1011,7 @@ func (d *Document) PlainTextAndCodeSpans() (string, [][2]int) {
 			for _, run := range block.Runs {
 				runStart := out.Len()
 				out.WriteString(run.Text)
-				if run.Style.Code || run.Style.Kbd {
+				if run.Style.Code {
 					addSpan(runStart, out.Len())
 				}
 			}
@@ -1412,6 +1036,7 @@ func (d *Document) VisiblePlainText() string {
 				inner := covered
 				if block.Kind == "table" {
 					inner = CoveredCells(block)
+
 				}
 				walk(block.Children, inner)
 				continue
@@ -1461,40 +1086,9 @@ func Table(rows, columns int) *Block {
 	return table
 }
 
-func Columns() *Block {
-	return &Block{ID: NewID(), Kind: "columns", Children: []*Block{
-		{ID: NewID(), Kind: "column", Children: []*Block{NewBlock("paragraph", "")}},
-		{ID: NewID(), Kind: "column", Children: []*Block{NewBlock("paragraph", "")}},
-	}}
-}
-
 // Span is the number of columns and rows a cell spans: at least 1.
 func Span(cell *Block) (cols, rows int) {
 	return max(1, cell.ColSpan), max(1, cell.RowSpan)
-}
-
-// CoveredCells are the cells of table merged into another cell.
-func CoveredCells(table *Block) map[*Block]bool {
-	var out map[*Block]bool
-	for r, row := range table.Children {
-		for c, cell := range row.Children {
-			cols, rows := Span(cell)
-			if cols == 1 && rows == 1 {
-				continue
-			}
-			for rr := r; rr < min(r+rows, len(table.Children)); rr++ {
-				for cc := c; cc < min(c+cols, len(table.Children[rr].Children)); cc++ {
-					if rr != r || cc != c {
-						if out == nil {
-							out = map[*Block]bool{}
-						}
-						out[table.Children[rr].Children[cc]] = true
-					}
-				}
-			}
-		}
-	}
-	return out
 }
 
 // validSpans checks a table's merged cells: inside the table, not
@@ -1558,7 +1152,7 @@ func validSpansWithOverrides(table *Block, leafOverrides map[string][]Run) error
 // preserved inline HTML comments.
 func AllowsInlineComments(kind string) bool {
 	switch kind {
-	case "code", "raw", "math", "rule", "image", "table", "row", "columns", "column":
+	case "code", "raw", "math", "rule", "image", "table", "row":
 		return false
 	default:
 		return true
@@ -1756,6 +1350,28 @@ func SplitCommentsByNewline(text string, comments []InlineComment) [][]InlineCom
 		}
 		off := max(0, min(segs[idx].end-segs[idx].start, c.Offset-segs[idx].start))
 		out[idx] = append(out[idx], InlineComment{Offset: off, Text: c.Text})
+	}
+	return out
+}
+func CoveredCells(table *Block) map[*Block]bool {
+	var out map[*Block]bool
+	for r, row := range table.Children {
+		for c, cell := range row.Children {
+			cols, rows := Span(cell)
+			if cols == 1 && rows == 1 {
+				continue
+			}
+			for rr := r; rr < min(r+rows, len(table.Children)); rr++ {
+				for cc := c; cc < min(c+cols, len(table.Children[rr].Children)); cc++ {
+					if rr != r || cc != c {
+						if out == nil {
+							out = map[*Block]bool{}
+						}
+						out[table.Children[rr].Children[cc]] = true
+					}
+				}
+			}
+		}
 	}
 	return out
 }
