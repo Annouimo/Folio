@@ -13,6 +13,7 @@ func TestJournalDefaults(t *testing.T) {
 	for _, s := range []string{"2026/12/2026-12-11.md", "2026/12/2026-12-08.md", "2026/12/2026-12-09.md", "2026/12/2026-12-12.md", "template.md"} {
 		r.Changes = append(r.Changes, Change{Path: s, Kind: "?"})
 	}
+	r.Changes = append(r.Changes, Change{Path: "2026/12/2026-12-07.md", Kind: "D"})
 	r.Defaults(time.Date(2026, 12, 12, 6, 0, 0, 0, time.Local))
 	if got := r.Suggest(); got != "journal: 2026-12-08~2026-12-09, 2026-12-11" {
 		t.Fatal(got)
@@ -61,6 +62,29 @@ func TestScopeAndRetry(t *testing.T) {
 		t.Fatal("stale")
 	}
 	write("中文 [a].md", "selected")
+	hook := filepath.Join(root, ".git", "hooks", "pre-commit")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := review.Commit("reject"); err == nil {
+		t.Fatal("hook ignored")
+	}
+	if got := call("ls-files", "--", "中文 [a].md"); got != "" {
+		t.Fatal("intent leaked", got)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "中文 [a].md")); err != nil || string(data) != "selected" {
+		t.Fatal("working tree changed")
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	call("add", "a.md")
+	call("add", "中文 [a].md")
+	before := call("write-tree")
+	if err := review.rollbackIntent([]string{"中文 [a].md"}); err != nil || call("write-tree") != before {
+		t.Fatal("lost external staging", err)
+	}
+	call("restore", "--staged", "a.md", "中文 [a].md")
 	review, err = review.Commit("next")
 	if err != nil {
 		t.Fatal(err)

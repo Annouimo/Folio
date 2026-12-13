@@ -1,2 +1,2 @@
-title = "整理 Folio 首发候选版收尾要求"
-summary = "明确日历现场恢复、相对路径顶栏、Git 失败保护和 Universal DMG 验收范围。"
+title = "保护提交失败后的 Git 索引"
+summary = "按锁协议检查 HEAD 和新增意向，仅清理本次遗留条目。回归钩子拒绝、外部暂存和部分提交。"

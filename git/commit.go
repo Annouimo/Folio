@@ -14,7 +14,10 @@ package git
 
 import (
 	"errors"
+	"fmt"
 	"github.com/Annouimo/Folio/journal"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -82,7 +85,8 @@ func (r Review) verify() (Review, error) {
 	}
 	return now, nil
 }
-// 首发修正：覆盖 add -N 成功而 commit 失败的回归，只恢复本次新增的意向条目。
+
+// add -N 后提交失败时，只恢复本次新增的意向条目。
 // 重新核对并发变化，不重置整个索引，不改工作树。
 func (r Review) Commit(msg string) (Review, error) {
 	now, err := r.verify()
@@ -113,12 +117,20 @@ func (r Review) Commit(msg string) (Review, error) {
 		return r, errors.New("请勾选文件")
 	}
 	if len(added) > 0 {
-		if _, err = run(r.Root, append([]string{"add", "-N", "--"}, added...)...); err != nil {
+		// 仅为仍未跟踪的路径添加意向。外部已暂存时不接管。
+		entries, err := run(r.Root, append([]string{"ls-files", "-z", "--"}, added...)...)
+		if err != nil {
 			return r, err
+		}
+		if entries != "" {
+			return r, errors.New("索引已变化，请重新检查")
+		}
+		if _, err = run(r.Root, append([]string{"add", "-N", "--"}, added...)...); err != nil {
+			return r, errors.Join(err, r.rollbackIntent(added))
 		}
 	}
 	if _, err = run(r.Root, append([]string{"commit", "--only", "-m", msg, "--"}, paths...)...); err != nil {
-		return r, err
+		return r, errors.Join(err, r.rollbackIntent(added))
 	}
 	r.Head, err = run(r.Root, "rev-parse", "HEAD")
 	return r, err
@@ -129,4 +141,75 @@ func (r Review) Push() error {
 	}
 	_, err := run(r.Root, "push", "--", r.Remote, r.Head+":"+r.Ref)
 	return err
+}
+
+// 按 Git 锁协议在锁内检查和写回，避免检查后覆盖并发 git add。
+// 未识别的索引标志、已暂存内容和前进过的 HEAD 均保留。
+func (r Review) rollbackIntent(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	index, err := run(r.Root, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(r.Root, index)
+	}
+	lock := index + ".lock"
+	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("无法锁定索引，请检查新增文件: %w", err)
+	}
+	defer os.Remove(lock)
+	data, err := os.ReadFile(index)
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		if info, e := os.Stat(index); e == nil {
+			err = f.Chmod(info.Mode().Perm())
+		}
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	head, err := run(r.Root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if head != r.Head {
+		return errors.New("HEAD 已变化，保留当前索引，请检查提交结果")
+	}
+	var clean []string
+	for _, path := range paths {
+		v, err := runIndex(r.Root, lock, "ls-files", "--debug", "-z", "--", path)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(v, path+"\x00") && strings.HasSuffix(v, "flags: 20004000") {
+			clean = append(clean, path)
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	if _, err = runIndex(r.Root, lock, append([]string{"update-index", "--force-remove", "--"}, clean...)...); err != nil {
+		return err
+	}
+	return os.Rename(lock, index)
+}
+func (r Review) CanCommit(msg string) bool {
+	if x := strings.TrimSpace(msg); x == "" || x == "journal:" {
+		return false
+	}
+	for _, c := range r.Changes {
+		if c.Selected {
+			return true
+		}
+	}
+	return false
 }

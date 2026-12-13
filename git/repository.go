@@ -29,6 +29,9 @@ type Review struct {
 }
 
 func run(root string, args ...string) (string, error) {
+	return runIndex(root, "", args...)
+}
+func runIndex(root, index string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-C", root}, args...)...)
@@ -42,6 +45,9 @@ func run(root string, args ...string) (string, error) {
 		cmd.Env = append(cmd.Env, env)
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	if index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+	}
 	data, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
