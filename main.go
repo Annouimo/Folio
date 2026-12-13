@@ -1,6 +1,17 @@
 package main
 
-// Folio 协调 MyGo 窗口、工作区和独立 Markdown 编辑器。
+// 除了文字、光标和必要的导航，尽可能让人感受不到编辑器的存在。
+//
+// 从一次写作看 Folio
+//   入口在 ui/window.go。journal 按本地日期定位 YYYY/MM/YYYY-MM-DD.md。
+//   markdown 只处理单篇文档。移植自 ArcMD 的能力和删减范围见 markdown/doc.go。
+//   ui/app.go 合并保存请求，workspace/session.go 取快照，workspace/save.go 负责写盘。
+//
+// 数据去向
+//   正文和 template.md 留在工作区。系统配置目录 Folio/session.json 保存路径、
+//   偏好和阅读位置，不能恢复未保存正文。撤销历史随编辑会话保留在内存中。
+//   ui/controls.go 从工作区读取图片，网页链接交给系统处理。git/commit.go
+//   调用本机 Git，推送会带上当前分支此前尚未推送的提交。
 // 普通目录也能完整写作。未配置日记目录或 Git 时不阻塞编辑。
 // 应用接收文档变更并安排自动保存，用户主动请求时才提交并推送。
 //

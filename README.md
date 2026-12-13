@@ -69,4 +69,4 @@ bash packaging/dmg.sh   # macOS，需 Python 3 和 Xcode 命令行工具
 
 GitHub Actions 在 dev、main 的推送和面向这两个分支的拉取请求上检查两个模块。在 dev 检查通过后才生成验收包与测试报告，保存 14 天。工作流不创建标签或 Release。
 
-参见[变更记录](CHANGELOG.md)、[设计决策](design.md)、[语义文件树](semantic.toml)和[第三方声明](THIRD_PARTY.md)。
+参见[变更记录](CHANGELOG.md)、[应用边界](main.go)、[编辑器取舍](markdown/doc.go)、[语义文件树](semantic.toml)和[第三方声明](THIRD_PARTY.md)。

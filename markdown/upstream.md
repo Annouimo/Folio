@@ -1,16 +1,6 @@
-# 编辑器移植基线
+# 编辑器来源与许可
 
-## 提取历史与独立维护
-
-以 [Ciao1019/ArcMD b0e9c68ca813b9f83b2bf56abd3547574906a76a](https://github.com/Ciao1019/ArcMD/tree/b0e9c68ca813b9f83b2bf56abd3547574906a76a) 为准，保持 [MyGo v1.0.0-beta.9](https://github.com/egoist/mygo/tree/a2ee2441a52726bc53281b41c80d349265b121e2) 和 Go 1.27.3。先在原仓库通过 MyGo 测试窗口运行 TestAutoSpaceBetweenChineseAndLatin，再提取编辑器和测试的包闭包。Linux 离屏渲染可验证逻辑，尚未在 Mac 对照手感。
-
-- internal 下同名目录源自 ArcMD/internal，含原测试及测试素材。统一把 Go import 前缀改为本模块。editor、document、textlayout、canvasinput、tex、mermaid、pdf、imagecodec、i18n、uimenu、uistate 负责核心工作。uitest 用于上游测试。
-- 以 Folio 82cddfc 为行为对照，删除数据库、知识卡片、白板、思维导图、双链和文档嵌入依赖。保留 PDF 输出、Mermaid、公式与图片。editor/markdown.go 复用未编辑块的源文，portable.go 在快照写出前检查旧扩展和表格。
-- editor.go 与 options.go 是公开入口。宿主长期持有 New(source) 返回值，在 MyGo 视图中调用 View，设置 Width 和 Theme。Changed 包含选区通知，比较 Revision 后再判断是否有已提交编辑。Composing 时不存。界面线程调用 Snapshot 取得独立的导出函数，后台执行该函数，成功后只确认取样时的版本。PDF 在绘图线程分页。
-- 本地差异在 editor/view.go、tools.go、menus.go、autospace.go。使用主题强调色绘光标，移除选择工具条、斜杠命令和手柄菜单，保护正在编辑的公式与链接目标。移除宿主标签回调，沿用普通命中与着色。Linux 在 textlayout/layout.go 把 Pango 不识别宽度的前导制表占位符映射为四列，文档仍为一个 UTF-16 单元。tex/layout.go 在 Linux 给分数线预留额外像素。两项排版修正不改变 CoreText 路径。
-- 删除页首编辑，按原文保留文档头。clipboard.go 仅写 transfer.Text。macOS 的 ime_darwin.go 读取 NSPasteboard.changeCount，普通复制只在当前进程保留小于 16 MiB 的片段。代次或文本不同则按外部粘贴处理。纯文本复制清除内部片段。
-- Folio 在 view.go 和 scrollposition.go 挂接正文滚动条淡出，ime_darwin.go 查询系统 NSScroller 样式。正文排版和输入路径沿用上游。
-- 以上记录描述提取及候选版历史。此后由 Folio 独立维护，按具体问题比较上游补丁，验证输入、排版、撤销与文件往返。
+最初提取自 [Ciao1019/ArcMD b0e9c68ca813b9f83b2bf56abd3547574906a76a](https://github.com/Ciao1019/ArcMD/tree/b0e9c68ca813b9f83b2bf56abd3547574906a76a)，当时使用 [MyGo v1.0.0-beta.9](https://github.com/egoist/mygo/tree/a2ee2441a52726bc53281b41c80d349265b121e2) 和 Go 1.27.3。后续由 Folio 独立维护。功能取舍见 [doc.go](doc.go)。
 
 ## 来源及再分发
 

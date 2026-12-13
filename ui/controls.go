@@ -19,6 +19,8 @@ import (
 	"time"
 )
 
+// 图片加载器只读工作区内的相对路径，不为远程图片发起 HTTP 请求。
+// 主动打开网页时由 follow 交给系统，工作区内的 Markdown 链接由 Folio 打开。
 func (a *App) images(d *workspace.Session) func(string) image.Image {
 	root, document := d.Root, d.Path
 	cache := map[string]image.Image{}
