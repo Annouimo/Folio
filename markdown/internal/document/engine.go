@@ -141,6 +141,7 @@ func (e *Engine) Undo() {
 	entry := e.undo[len(e.undo)-1]
 	e.redo = append(e.redo, e.captureHistory(entry.blockID))
 	e.restoreHistory(entry)
+	e.undo[len(e.undo)-1] = historyEntry{}
 	e.undo = e.undo[:len(e.undo)-1]
 	e.version++
 }
@@ -155,6 +156,7 @@ func (e *Engine) Redo() {
 	entry := e.redo[len(e.redo)-1]
 	e.undo = append(e.undo, e.captureHistory(entry.blockID))
 	e.restoreHistory(entry)
+	e.redo[len(e.redo)-1] = historyEntry{}
 	e.redo = e.redo[:len(e.redo)-1]
 	e.version++
 }

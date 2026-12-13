@@ -27,6 +27,7 @@ method = "通过缓冲区处理组合输入，以块为单位复用布局"
 files."buffer.go" = { name = "输入缓冲", method = "组字期间保留上一次已确认的内容" }
 files."view.go" = { name = "正文画布", method = "按视口绘制，窗口失活后停止光标闪烁" }
 files."motion.go" = { name = "编辑动画", method = "跟踪可见块的位置和折叠变化" }
+files."blink.go" = { name = "光标闪烁", method = "停笔 12 秒常亮，正文或插入位置变化后恢复闪烁" }
 files."outline.go" = { name = "大纲跳转", method = "打字机模式按光标定位，普通模式靠上" }
 files."markdown.go" = { name = "源码往返", method = "按块匹配原始片段，复用未改动的写法" }
 files."portable.go" = { name = "写入前检查", method = "校验表格、文档头与受保护行，失败时阻止覆盖" }

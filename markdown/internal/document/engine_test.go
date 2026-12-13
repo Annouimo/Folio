@@ -622,3 +622,18 @@ func TestOrderedListStartAndNumbering(t *testing.T) {
 		t.Fatalf("SetBlocksKind did not clear Start: %+v", e.Doc.Blocks[0])
 	}
 }
+
+func TestPoppedHistoryReleasesReferences(t *testing.T) {
+	e := NewEngine(&Document{Blocks: []*Block{NewBlock("paragraph", "a")}})
+	e.Replace(0, 1, "b")
+	undo := e.undo
+	e.Undo()
+	if len(undo) != 1 || !reflect.DeepEqual(undo[0], historyEntry{}) || !e.CanRedo() {
+		t.Fatal("undo retained popped entry or lost redo")
+	}
+	redo := e.redo
+	e.Redo()
+	if len(redo) != 1 || !reflect.DeepEqual(redo[0], historyEntry{}) || !e.CanUndo() {
+		t.Fatal("redo retained popped entry or lost undo")
+	}
+}

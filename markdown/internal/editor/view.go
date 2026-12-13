@@ -132,6 +132,7 @@ type Editor struct {
 	preferredX                                     float32
 	vertical                                       bool
 	lastInput                                      time.Time
+	blink                                          caretBlink
 	dragID                                         string
 	dropIndex                                      int
 	resizing                                       *columnHandle
@@ -972,6 +973,7 @@ func View(e *Editor, o Options) ui.Element {
 					e.focused = focused
 					if focused {
 						e.lastInput = c.Now()
+						e.blink = caretBlink{}
 					}
 					e.invalidate()
 				})
@@ -1134,12 +1136,8 @@ func View(e *Editor, o Options) ui.Element {
 					e.Scroll.drawingIn = scroll
 					defer func() { e.Scroll.drawingIn = ui.Element{} }()
 					now := p.Now()
-					caret := !e.ReadOnly && e.focused && !e.windowInactive && (now.Sub(e.lastInput) < time.Second || now.UnixMilli()/530%2 == 0)
-					if e.focused && !e.ReadOnly && !e.windowInactive {
-						p.RepaintAfter(530*time.Millisecond - time.Duration(now.UnixMilli()%530)*time.Millisecond)
-					}
 					e.updateMotion(now, o)
-					e.paint(p, r, o.Theme, caret)
+					e.paint(p, r, o.Theme, !e.windowInactive)
 				})
 				scrollStyled := false
 				lastRightReserve := float32(0)
@@ -2240,7 +2238,7 @@ func (e *Editor) scrollContentHeight(hasFooter bool) float32 {
 	return float32(math.Round(float64(height)))
 }
 
-func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
+func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, showCaret bool) {
 	if !e.printing {
 		e.stepMotion(p.Now())
 	}
@@ -2633,7 +2631,15 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 		if hasTarget {
 			cur, moving := e.stepCaretGlide(p.Now(), targetDoc)
 			caretMoving = moving
-			if caret || moving {
+			visible := false
+			if showCaret {
+				var delay time.Duration
+				visible, delay = e.blink.frame(p.Now(), e.Revision(), e.Caret)
+				if delay > 0 {
+					p.RepaintAfter(delay)
+				}
+			}
+			if visible || moving {
 				cur = offset(cur)
 				if hasInlineCaret {
 					p.Clip(offset(e.inlinePopSource), 0, func() { p.Fill(cur, t.Accent, 0.85) })
@@ -2642,6 +2648,8 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 				}
 			}
 		}
+	} else if showCaret {
+		e.blink = caretBlink{}
 	}
 	if e.motion.moving || caretMoving {
 		p.AnimationFrame()

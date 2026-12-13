@@ -513,3 +513,30 @@ func TestInterruptSidebar(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectionKeepsPendingSaveDeadline(t *testing.T) {
+	a := demo(true)
+	a.dispatch = func(func()) {}
+	d := a.doc()
+	defer func() {
+		if pending := a.queued[d]; pending != nil {
+			pending.Stop()
+		}
+	}()
+	d.Editor.Insert("字")
+	a.change(d)
+	first := a.queued[d]
+	if first == nil {
+		t.Fatal("missing save timer")
+	}
+	d.Editor.Restore(markdown.Position{Anchor: 0, Caret: 1})
+	a.change(d)
+	if a.queued[d] != first {
+		t.Fatal("selection postponed save")
+	}
+	d.Editor.Insert("改")
+	a.change(d)
+	if a.queued[d] == nil || a.queued[d] == first {
+		t.Fatal("edit did not reschedule save")
+	}
+}

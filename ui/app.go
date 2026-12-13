@@ -58,11 +58,11 @@ type App struct {
 	success             *u.Signal[string]
 	pending             *git.Review
 	readyQuit           bool
-	queued              map[*workspace.Session]*time.Timer
+	queued              map[*workspace.Session]*pendingSave
 }
 
 func New(file string) *App {
-	a := &App{success: u.NewSignal(""), offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*time.Timer{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
+	a := &App{success: u.NewSignal(""), offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*pendingSave{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
 	if file != "" {
 		b, err := os.ReadFile(file)
 		if err == nil {
@@ -430,9 +430,20 @@ func (a *App) openPanel(p string, create bool, history int, panel string) {
 		})
 	}()
 }
+
+type pendingSave struct {
+	*time.Timer
+	revision uint64
+}
+
 func (a *App) change(d *workspace.Session) {
 	a.updateStatus()
 	if a.Manual || !d.Dirty() || d.Failure != nil || a.dispatch == nil {
+		return
+	}
+	// Selection-only notifications must not postpone a pending save.
+	rev := d.Editor.Revision()
+	if t := a.queued[d]; t != nil && t.revision == rev {
 		return
 	}
 	now := time.Now()
@@ -444,8 +455,8 @@ func (a *App) change(d *workspace.Session) {
 		t.Stop()
 	}
 	delay := min(700*time.Millisecond, time.Until(d.First.Add(4*time.Second)))
-	var timer *time.Timer
-	timer = time.AfterFunc(max(time.Millisecond, delay), func() {
+	timer := &pendingSave{revision: rev}
+	timer.Timer = time.AfterFunc(max(time.Millisecond, delay), func() {
 		a.post(func() {
 			if a.queued[d] != timer {
 				return
