@@ -79,10 +79,14 @@ func (e *Engine) Capture() Snapshot {
 }
 
 func (e *Engine) Restore(s Snapshot) {
+	e.restoreSnapshot(s)
+	e.changed()
+}
+
+func (e *Engine) restoreSnapshot(s Snapshot) {
 	e.notifyBeforeChange()
 	e.Doc, e.Anchor, e.Caret = s.Doc.Clone(), s.Anchor, s.Caret
 	e.Typing, e.Explicit = s.Typing, s.Explicit
-	e.changed()
 }
 
 func (e *Engine) SetSelection(a, z int) {
@@ -140,10 +144,9 @@ func (e *Engine) Undo() {
 	}
 	entry := e.undo[len(e.undo)-1]
 	e.redo = append(e.redo, e.captureHistory(entry.blockID))
-	e.restoreHistory(entry)
 	e.undo[len(e.undo)-1] = historyEntry{}
 	e.undo = e.undo[:len(e.undo)-1]
-	e.version++
+	e.restoreHistory(entry)
 }
 
 func (e *Engine) Redo() {
@@ -155,10 +158,9 @@ func (e *Engine) Redo() {
 	}
 	entry := e.redo[len(e.redo)-1]
 	e.undo = append(e.undo, e.captureHistory(entry.blockID))
-	e.restoreHistory(entry)
 	e.redo[len(e.redo)-1] = historyEntry{}
 	e.redo = e.redo[:len(e.redo)-1]
-	e.version++
+	e.restoreHistory(entry)
 }
 
 func styleAtRange(runs []Run, start, a, z int) Style {

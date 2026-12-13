@@ -745,3 +745,71 @@ func TestInsertTableFromMore(t *testing.T) {
 		t.Fatal("table undo")
 	}
 }
+
+// Exercise the actual editor -> observer -> timer -> disk path. Never nudge
+// the caret, issue Save or send a synthetic change after undo/redo.
+func TestHistoryAutosavesWithoutFurtherInput(t *testing.T) {
+	for _, kind := range []string{"text", "paragraph"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "note.md")
+			const original = "原文\n"
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			d, err := workspace.Open(root, "note.md", false, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := New("")
+			a.Spaces = []*workspace.Space{{Root: root, Current: d, Path: d.Path}}
+			q := make(chan func(), 16)
+			a.dispatch = func(fn func()) { q <- fn }
+			d.Editor.Restore(markdown.Position{Anchor: 1, Caret: 1})
+			d.Editor.Focus()
+			tt := u.NewTester(a.View, 1100, 740)
+			defer tt.Close()
+			tt.Frame()
+			check := func(want string) {
+				t.Helper()
+				timeout := time.After(5 * time.Second)
+				for d.Writing || d.Dirty() {
+					select {
+					case fn := <-q:
+						fn()
+					case <-timeout:
+						b, _ := os.ReadFile(path)
+						t.Fatalf("disk=%q want=%q dirty=%v pending=%v", b, want, d.Dirty(), a.queued[d] != nil)
+					}
+					if d.Failure != nil {
+						t.Fatal(d.Failure)
+					}
+				}
+				b, err := os.ReadFile(path)
+				if err != nil || string(b) != want || a.queued[d] != nil || a.status.Peek() != "" {
+					t.Fatalf("disk=%q want=%q status=%q err=%v", b, want, a.status.Peek(), err)
+				}
+				re, err := workspace.Open(root, d.Path, false, false)
+				if err != nil || re.Editor.Text() != d.Editor.Text() {
+					t.Fatal("reopen mismatch", err)
+				}
+			}
+			edited := "原新增文\n"
+			if kind == "text" {
+				tt.Type("新增")
+			} else {
+				tt.Key(0, u.KeyEnter)
+				edited = "原\n\n文\n"
+			}
+			check(edited)
+			tt.Key(u.Cmd, u.KeyZ)
+			check(original)
+			tt.Key(u.Cmd|u.Shift, u.KeyZ)
+			check(edited)
+			tt.Key(0, u.KeyLeft)
+			if d.Dirty() || a.queued[d] != nil {
+				t.Fatal("selection scheduled save")
+			}
+		})
+	}
+}

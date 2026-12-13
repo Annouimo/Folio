@@ -53,11 +53,16 @@ func (e *Engine) captureHistory(id string) historyEntry {
 	return historyEntry{state: e.Capture()}
 }
 
+// History is a committed edit. Publish exactly once, after both stacks,
+// selection and version are current. Restore also serves IME cancellation,
+// so ordinary snapshot restoration must not advance the saved version.
 func (e *Engine) restoreHistory(entry historyEntry) {
 	if entry.blockID == "" {
 		folded := e.folds()
-		e.Restore(entry.state)
+		e.restoreSnapshot(entry.state)
 		e.keepFolds(folded)
+		e.version++
+		e.changed()
 		return
 	}
 	// Undoing later structural entries has already restored this block.
@@ -72,8 +77,9 @@ func (e *Engine) restoreHistory(entry historyEntry) {
 	leaf.Block.Runs = slices.Clone(entry.runs)
 	leaf.Block.Comments = slices.Clone(entry.comments)
 	leaf.Block.RawSpacer = entry.rawSpacer
-	e.publishTextChange(i, before, leaf.Block.Text())
 	e.Anchor, e.Caret, e.Typing, e.Explicit = entry.state.Anchor, entry.state.Caret, entry.state.Typing, entry.state.Explicit
+	e.version++
+	e.publishTextChange(i, before, leaf.Block.Text())
 }
 
 // LeafState captures the mutable state of a single leaf block and selection so

@@ -637,3 +637,34 @@ func TestPoppedHistoryReleasesReferences(t *testing.T) {
 		t.Fatal("redo retained popped entry or lost undo")
 	}
 }
+
+func TestHistoryObserverSeesCommittedVersion(t *testing.T) {
+	for _, structure := range []bool{false, true} {
+		e := textEngine("原文")
+		e.SetSelection(1, 1)
+		if structure {
+			e.Enter(false)
+		} else {
+			e.Replace(1, 1, "字")
+		}
+		for _, undo := range []bool{true, false} {
+			calls, version := 0, e.Version()
+			var observed Snapshot
+			e.OnChange = func() {
+				calls++
+				if e.Version() != version+1 || e.CanUndo() == undo || e.CanRedo() != undo {
+					t.Fatal("observer saw unfinished history", structure, undo, e.Version())
+				}
+				observed = e.Capture()
+			}
+			if undo {
+				e.Undo()
+			} else {
+				e.Redo()
+			}
+			if calls != 1 || !reflect.DeepEqual(observed, e.Capture()) {
+				t.Fatal("expected one fully restored snapshot", structure, undo, calls)
+			}
+		}
+	}
+}
