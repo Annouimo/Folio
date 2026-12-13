@@ -167,6 +167,8 @@ func (a *App) available() bool {
 	}
 	return true
 }
+// 首发修正：按工作区保存月历窗口和视口偏移，分页预览与落定共用同一现场。
+// 激活不应无条件重建 scroller 并调用 anchor。重启恢复，旧配置无现场时才初始化。
 func (a *App) activate(i int) {
 	if !a.available() || i < 0 || i >= len(a.Spaces) {
 		return

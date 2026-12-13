@@ -67,4 +67,5 @@ files."icon.py" = { name = "从矢量源生成多尺寸图标" }
 files."Folio.icns" = { name = "应用图标" }
 
 ["docs"]
-name = "验证记录与界面截图"
+name = "发布与验证"
+files."release.md" = { name = "首发候选版收尾与验收" }

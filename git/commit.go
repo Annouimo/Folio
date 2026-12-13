@@ -82,6 +82,8 @@ func (r Review) verify() (Review, error) {
 	}
 	return now, nil
 }
+// 首发修正：覆盖 add -N 成功而 commit 失败的回归，只恢复本次新增的意向条目。
+// 重新核对并发变化，不重置整个索引，不改工作树。
 func (r Review) Commit(msg string) (Review, error) {
 	now, err := r.verify()
 	if err != nil {
