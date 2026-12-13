@@ -38,3 +38,5 @@ bash packaging/dmg.sh   # macOS，需 Python 3 和 Xcode 命令行工具
 版本与构建号读取 packaging/version.json。在 macOS 上构建会临时签名、创建镜像、验证挂载及双架构、复制到临时 Applications、卸载镜像，再用隔离配置启动当前架构进程 5 秒。输出在 dist，分发 DMG 和 SHA256SUMS。单独运行 `python3 packaging/macos.py` 仅生成跨平台打包中间件 ZIP，不能替代签名和镜像检查。
 
 参见[变更记录](CHANGELOG.md)、[设计决策](design.md)、[语义文件树](semantic.toml)和[第三方声明](THIRD_PARTY.md)。
+
+GitHub Actions 的 macOS candidate 仅在 dev 构建。工作流或版本清单推送到 dev 时生成限期 Artifact。工作流进入默认分支后也可手动选择 dev 运行。任务不创建标签或 Release。

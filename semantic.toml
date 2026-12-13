@@ -1,7 +1,7 @@
 ["."]
 name = "Folio"
 method = "Go + MyGo，macOS 优先"
-columns = ["markdown", "workspace", "journal", "git", "ui", "packaging", "docs"]
+columns = ["markdown", "workspace", "journal", "git", "ui", "packaging", ".github/workflows", "docs"]
 files."CHANGELOG.md" = { name = "版本变更" }
 files."THIRD_PARTY.md" = { name = "第三方代码与许可索引" }
 files."main.go" = { name = "应用协调" }
@@ -74,3 +74,7 @@ files."Folio.icns" = { name = "应用图标" }
 ["docs"]
 name = "发布与验证"
 files."release.md" = { name = "首发候选版收尾与验收" }
+
+[".github/workflows"]
+name = "候选包自动化"
+files."macos-candidate.yml" = { name = "macOS 构建与限期下载，不发布 Release" }

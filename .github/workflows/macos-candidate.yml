@@ -1,0 +1,36 @@
+name: macOS candidate
+on:
+  workflow_dispatch:
+  # A new workflow cannot be dispatched until it exists on the default branch.
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/macos-candidate.yml
+      - packaging/version.json
+permissions:
+  contents: read
+jobs:
+  universal:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            markdown/go.sum
+      - name: Build, sign and verify Universal DMG
+        run: bash packaging/dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-macOS-universal-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS
