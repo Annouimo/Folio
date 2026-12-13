@@ -2,6 +2,14 @@
 
 Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接存为 UTF-8 Markdown，可用外部工具查看。采用 Go、MyGo 和独立的 [Markdown 编辑器](markdown/upstream.md)。
 
+## 安装和升级
+
+当前为 1.0.0-rc.1，供验收。支持 Apple Silicon 和 Intel 的 Universal 包最低系统声明为 macOS 13，尚未完成全机型和系统版本验证。下载同一批次 DMG 和 SHA256SUMS，在下载目录执行 `shasum -a 256 -c SHA256SUMS`。打开 DMG，把 Folio 拖到 Applications，再推出镜像，从应用程序启动。
+
+升级前保存全部文档、退出旧版并备份工作区和旧版应用。替换 Folio.app 即可，保留原目录和 `~/Library/Application Support/Folio/session.json`。回退前同样先保存并退出，再换回旧应用。配置只保存现场和偏好，不能替代正文备份。
+
+候选包使用本地临时签名，未使用 Developer ID 和 Apple 公证。若系统拒绝启动，请先检查来源、校验值和 `codesign --verify --strict --verbose=2 /Applications/Folio.app` 的输出。校验异常时停止安装，保留旧版。不要全局关闭系统安全检查。
+
 ## 使用
 
 首次启动选择目录。一个 Journal 用连续月历导航，其他工作区显示普通 Markdown 文件树。在侧栏双指横滑切换，或按 ⌘, 打开设置，滚动到工作区列表选择、添加、排序或解除关联。解除关联保留本地文件。
@@ -24,9 +32,9 @@ Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接�
 go run .
 go test ./...
 (cd markdown && go test ./...)
-python3 packaging/macos.py
+bash packaging/dmg.sh   # macOS，需 Python 3 和 Xcode 命令行工具
 ~~~
 
-构建输出 dist/Folio-macOS-universal.zip，内含 arm64 与 x86_64。图标已预生成。交叉构建不包含 Apple Developer ID 签名和公证。请在受信任的环境从源码构建或核验下载包来源。
+版本与构建号读取 packaging/version.json。在 macOS 上构建会临时签名、创建镜像、验证挂载及双架构、复制到临时 Applications、卸载镜像，再用隔离配置启动当前架构进程 5 秒。输出在 dist，分发 DMG 和 SHA256SUMS。单独运行 `python3 packaging/macos.py` 仅生成跨平台打包中间件 ZIP，不能替代签名和镜像检查。
 
-参见[设计决策](design.md)、[语义文件树](semantic.toml)和[上游许可](markdown/licenses)。
+参见[变更记录](CHANGELOG.md)、[设计决策](design.md)、[语义文件树](semantic.toml)和[第三方声明](THIRD_PARTY.md)。

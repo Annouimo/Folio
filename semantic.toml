@@ -2,6 +2,8 @@
 name = "Folio"
 method = "Go + MyGo，macOS 优先"
 columns = ["markdown", "workspace", "journal", "git", "ui", "packaging", "docs"]
+files."CHANGELOG.md" = { name = "版本变更" }
+files."THIRD_PARTY.md" = { name = "第三方代码与许可索引" }
 files."main.go" = { name = "应用协调" }
 files."design.md" = { name = "架构决策与功能取舍" }
 files."AGENTS.md" = { name = "开发协作约定" }
@@ -62,6 +64,8 @@ name = "随包分发的源代码、字体与图标许可"
 
 ["packaging"]
 name = "macOS 通用应用"
+files."version.json" = { name = "包版本、构建号与系统下限" }
+files."dmg.sh" = { name = "临时签名、镜像生成和安装检查" }
 files."macos.py" = { name = "交叉编译、合并架构与归档" }
 files."leaf.svg" = { name = "纸叶图标源文件" }
 files."icon.py" = { name = "从矢量源生成多尺寸图标" }
