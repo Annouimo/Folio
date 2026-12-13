@@ -444,7 +444,8 @@ func TestQuitDuringWriteAndSeparatePaths(t *testing.T) {
 	if a.Quit() {
 		t.Fatal("quit during write")
 	}
-	for range 2 {
+	// 刷新目录也会入队，不能用回调数量推断写入完成。
+	for a.Spaces[0].Current.Writing || a.Spaces[1].Current.Writing {
 		select {
 		case f := <-tasks:
 			f()
