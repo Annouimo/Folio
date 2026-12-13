@@ -1,82 +1,102 @@
 ["."]
 name = "Folio"
-method = "Go + MyGo，macOS 优先"
-columns = ["markdown", "workspace", "journal", "git", "ui", "packaging", ".github/workflows", "docs"]
+method = "Go + MyGo 原生窗口，单篇编辑与本地文件管理分开"
+columns = ["markdown", "ui", "workspace", "git"]
+files."main.go" = { name = "应用入口" }
+files."design.md" = { name = "设计取舍", method = "记录长期边界和实际写作场景" }
+files."AGENTS.md" = { name = "协作与验证" }
+files."THIRD_PARTY.md" = { name = "第三方许可索引" }
 files."CHANGELOG.md" = { name = "版本变更" }
-files."THIRD_PARTY.md" = { name = "第三方代码与许可索引" }
-files."main.go" = { name = "应用协调" }
-files."design.md" = { name = "架构决策与功能取舍" }
-files."AGENTS.md" = { name = "开发协作约定" }
-files."go.mod" = { name = "应用模块" }
-files."go.sum" = { name = "应用依赖校验" }
 
 ["markdown"]
-name = "独立 Markdown 编辑器"
-method = "独立维护 Folio 单篇 Markdown 编辑器"
-files."go.mod" = { name = "编辑器模块" }
+name = "单篇编辑"
+method = "跨帧复用编辑实例，宿主只取已确认输入的快照"
+files."editor.go" = { name = "编辑器接口", method = "在界面线程复制文档，交给后台校验与编码" }
+files."options.go" = { name = "写作偏好", method = "输入时处理空格和配对，代码与公式独立处理" }
 files."doc.go" = { name = "编辑与排版边界" }
-files."options.go" = { name = "默认写作偏好" }
-files."upstream.md" = { name = "上游来源与移植验证" }
-files."editor.go" = { name = "单文档公开接口、快照、排版与 PDF" }
-files."editor_test.go" = { name = "输入、剪贴板、公式、往返与导入基准" }
-files."go.sum" = { name = "编辑器依赖校验" }
+files."upstream.md" = { name = "来源与许可" }
+files."editor_test.go" = { name = "输入回归与导入基准" }
 
-["workspace"]
-name = "写作工作区"
-files."workspace.go" = { name = "文件夹与日记工作区" }
-files."session.go" = { name = "独立编辑现场" }
-files."save.go" = { name = "本地自动保存与冲突处理" }
-files."session_test.go" = { name = "日记往返、冲突、排他创建与保存基准" }
-files."portable_test.go" = { name = "旧文保护、自动保存与另存往返" }
+["markdown/internal"]
+name = "编辑器内部"
+method = "文档模型维护内容，视图把排版坐标映射到光标和选区"
 
-["journal"]
-name = "日记"
-files."calendar.go" = { name = "按年月定位每日文件与读取月历" }
-files."template.go" = { name = "新日记模板与光标定位" }
-files."calendar_test.go" = { name = "本地日期与占位符回归" }
+["markdown/internal/editor"]
+name = "输入与显示"
+method = "通过缓冲区处理组合输入，以块为单位复用布局"
+files."buffer.go" = { name = "输入缓冲", method = "组字期间保留上一次已确认的内容" }
+files."view.go" = { name = "正文画布", method = "按视口绘制，窗口失活后停止光标闪烁" }
+files."motion.go" = { name = "编辑动画", method = "跟踪可见块的位置和折叠变化" }
+files."outline.go" = { name = "大纲跳转", method = "打字机模式按光标定位，普通模式靠上" }
+files."markdown.go" = { name = "源码往返", method = "按块匹配原始片段，复用未改动的写法" }
+files."portable.go" = { name = "写入前检查", method = "校验表格、文档头与受保护行，失败时阻止覆盖" }
+files."clipboard.go" = { name = "剪贴板", method = "系统接收文本，进程内另存最近一次复制的片段" }
 
-["git"]
-name = "版本管理"
-method = "主动调用系统 Git"
-files."repository.go" = { name = "仓库与分支边界" }
-files."commit.go" = { name = "提交并推送" }
-files."repository_test.go" = { name = "临时远端、暂存保护与推送重试" }
+["markdown/internal/document"]
+name = "文档与撤销"
+method = "块树表达结构，叶节点索引连接文本位置与编辑操作"
+files."textedit.go" = { name = "编辑历史", method = "纯文字修改保留局部内容，结构变动使用完整快照" }
+files."index.go" = { name = "文本位置索引" }
+
+["markdown/internal/textlayout"]
+name = "文字排版"
+method = "用同一份布局计算绘制位置与光标命中"
 
 ["ui"]
 name = "写作界面"
-files."window.go" = { name = "侧栏过渡、顶栏、确认浮窗与今日快捷键" }
-files."icons.go" = { name = "Lucide 外围图标" }
-files."spaceswitch.go" = { name = "侧栏判向、速度采样、阻尼与分页动画" }
-files."settings.go" = { name = "外观、写作、代码、快捷键与工作区设置" }
-files."sidebar.go" = { name = "月历视口恢复、边缘补月与文件树" }
-files."appearance.go" = { name = "麦纸与胡桃的统一外观" }
-files."app.go" = { name = "偏好持久化、异步导航、保存与退出" }
-files."gitpanel.go" = { name = "Git 选择、说明校验与推送失败恢复" }
-files."controls.go" = { name = "更多菜单、文件、图片、导出与提交面板" }
-files."window_test.go" = { name = "离屏截图、会话集成测试与帧计时" }
+method = "单窗口显示当前文档，侧栏随工作区切换月历或文件树"
+files."app.go" = { name = "会话调度", method = "后台读取目录，按工作区与请求代次接收结果，合并保存请求" }
+files."window.go" = { name = "窗口布局", method = "顶栏与正文共享侧栏宽度动画" }
+files."spaceswitch.go" = { name = "横滑切换", method = "手势期间仅预览侧栏，松手按位移和速度决定目标" }
+files."sidebar.go" = { name = "月历与文件树", method = "月历视口独立于所选日期，普通目录按展开状态展示" }
+files."controls.go" = { name = "文档操作", method = "弹层调度文件、图片和导出操作，保留正文现场" }
+files."gitpanel.go" = { name = "提交确认", method = "分开展示变更选择、提交说明和推送重试" }
+files."settings.go" = { name = "统一偏好与工作区管理" }
+files."appearance.go" = { name = "麦纸与胡桃", method = "界面和正文共用色系，可跟随系统切换" }
+files."icons.go" = { name = "窗口图标" }
+files."window_test.go" = { name = "离屏交互与帧计时" }
 
-["markdown/internal"]
-name = "编辑器内部实现"
-method = "editor 负责输入、导航与可移植导出，document 负责块模型与撤销，来源见 upstream.md"
-columns = ["editor", "document", "textlayout", "canvasinput", "tex", "mermaid", "pdf", "imagecodec", "i18n", "uimenu", "uistate", "uitest"]
+["workspace"]
+name = "文件与会话"
+method = "每个目录保留当前编辑现场，日记与普通文档共用保存流程"
+files."workspace.go" = { name = "工作区与文件树", method = "只递归已展开目录，解除关联保留本地文件" }
+files."session.go" = { name = "保存队列", method = "后台写快照，完成时只确认对应修订，保留期间的新输入" }
+files."save.go" = { name = "磁盘安全", method = "替换前复查磁盘基线，新文件排他创建" }
+files."session_test.go" = { name = "写入冲突与保存基准" }
+files."portable_test.go" = { name = "旧文回归", method = "逐字节核对修改、重开、另存和拒绝覆盖" }
+
+["journal"]
+name = "日记规则"
+method = "按本地日期推导年月路径，浏览缺记日期不创建文件"
+files."calendar.go" = { name = "日期与文件", method = "只读月份目录获取已有日期" }
+files."template.go" = { name = "新日记模板", method = "展开日期占位符并定位初始光标" }
+files."calendar_test.go" = { name = "本地日期与模板回归" }
+
+["git"]
+name = "提交与推送"
+method = "手动调用系统 Git，沿用当前分支和本机凭证"
+files."repository.go" = { name = "仓库边界", method = "核对工作树、分支与跟踪目标" }
+files."commit.go" = { name = "选择性提交", method = "默认选今天以前新增或修改的日记，推送失败只重试推送" }
+files."repository_test.go" = { name = "临时仓库验证", method = "核对暂存保护、选取范围和远端失败恢复" }
 
 ["markdown/licenses"]
-name = "随包分发的源代码、字体与图标许可"
+name = "随包许可"
+method = "保留上游代码、字体与图标声明"
+leaf = true
 
 ["packaging"]
-name = "macOS 通用应用"
-files."version.json" = { name = "包版本、构建号与系统下限" }
-files."dmg.sh" = { name = "临时签名、镜像生成和安装检查" }
-files."macos.py" = { name = "交叉编译、合并架构与归档" }
-files."leaf.svg" = { name = "纸叶图标源文件" }
-files."icon.py" = { name = "从矢量源生成多尺寸图标" }
-files."Folio.icns" = { name = "应用图标" }
-
-["docs"]
-name = "发布与验证"
-files."editor-refactor.md" = { name = "编辑器独立维护与精简交接" }
-files."release.md" = { name = "首发候选版收尾与验收" }
+name = "macOS 打包"
+method = "合并双架构程序，临时签名后挂载镜像检查安装副本"
+files."version.json" = { name = "版本与构建号" }
+files."dmg.sh" = { name = "镜像与安装校验" }
+files."macos.py" = { name = "构建应用包" }
 
 [".github/workflows"]
-name = "候选包自动化"
-files."macos-candidate.yml" = { name = "macOS 构建与限期下载，不发布 Release" }
+name = "验证包构建"
+method = "在 dev 生成限期下载的镜像与校验值，不创建 Release"
+
+["docs"]
+name = "开发交接"
+method = "按轮次记录变更范围与验收场景，长期取舍见 design.md"
+files."editor-refactor.md" = { name = "编辑器精简记录" }
+files."release.md" = { name = "候选版验收记录" }
