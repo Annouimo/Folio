@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/macos-candidate.yml
       - packaging/version.json
+      - packaging/dmg.sh
+      - packaging/macos.py
 permissions:
   contents: read
 jobs:

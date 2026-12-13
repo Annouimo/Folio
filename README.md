@@ -39,4 +39,4 @@ bash packaging/dmg.sh   # macOS，需 Python 3 和 Xcode 命令行工具
 
 参见[变更记录](CHANGELOG.md)、[设计决策](design.md)、[语义文件树](semantic.toml)和[第三方声明](THIRD_PARTY.md)。
 
-GitHub Actions 的 macOS candidate 仅在 dev 构建。工作流或版本清单推送到 dev 时生成限期 Artifact。工作流进入默认分支后也可手动选择 dev 运行。任务不创建标签或 Release。
+GitHub Actions 的 macOS candidate 仅在 dev 构建。工作流、构建脚本或版本清单推送到 dev 时生成限期 Artifact。工作流进入默认分支后也可手动选择 dev 运行。任务不创建标签或 Release。

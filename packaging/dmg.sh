@@ -32,7 +32,8 @@ mounted=no
 codesign --verify --strict --all-architectures --verbose=2 "$installed"
 exe="$installed/Contents/MacOS/Folio"
 test -x "$exe"
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -archs
+lipo "$exe" -verify_arch arm64 x86_64
 plutil -lint "$installed/Contents/Info.plist"
 python3 - "$installed" <<'PY'
 import json, plistlib, sys, pathlib
