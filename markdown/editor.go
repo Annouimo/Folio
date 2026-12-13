@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+// Editor 由 Folio 独立维护。宿主负责工作区与写盘，编辑器负责单篇文档的无损往返。
+// 新增编辑命令时同时检查粘贴、复制和 Markdown 输出，避免将视图样式写入正文。
 type Editor struct {
 	core         *editor.Editor
 	outline      bool

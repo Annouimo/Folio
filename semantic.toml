@@ -12,7 +12,7 @@ files."go.sum" = { name = "应用依赖校验" }
 
 ["markdown"]
 name = "独立 Markdown 编辑器"
-method = "提取 ArcMD 正文编辑能力"
+method = "独立维护 Folio 单篇 Markdown 编辑器"
 files."go.mod" = { name = "编辑器模块" }
 files."doc.go" = { name = "编辑与排版边界" }
 files."options.go" = { name = "默认写作偏好" }
@@ -55,8 +55,8 @@ files."controls.go" = { name = "更多菜单、文件、图片、导出与提交
 files."window_test.go" = { name = "离屏截图、会话集成测试与帧计时" }
 
 ["markdown/internal"]
-name = "ArcMD 同名源码子集"
-method = "保留上游包结构与回归测试，变更边界见 upstream.md"
+name = "编辑器内部实现"
+method = "按写作需求维护，来源见 upstream.md"
 columns = ["editor", "document", "textlayout", "canvasinput", "tex", "mermaid", "pdf", "imagecodec", "i18n", "uimenu", "uistate", "bookdoc", "database", "dbview", "fsutil", "mindmap", "pdfdoc", "pinyin", "vault", "whiteboard", "wiki", "uitest"]
 
 ["markdown/licenses"]
@@ -73,6 +73,7 @@ files."Folio.icns" = { name = "应用图标" }
 
 ["docs"]
 name = "发布与验证"
+files."editor-refactor.md" = { name = "编辑器独立维护与精简交接" }
 files."release.md" = { name = "首发候选版收尾与验收" }
 
 [".github/workflows"]

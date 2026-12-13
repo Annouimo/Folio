@@ -2,6 +2,8 @@
 
 Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接存为 UTF-8 Markdown，可用外部工具查看。采用 Go、MyGo 和独立的 [Markdown 编辑器](markdown/upstream.md)。
 
+正式发布暂停。dev 正在准备[编辑器精简重构](docs/editor-refactor.md)，以下使用说明对应现有候选版。
+
 ## 安装和升级
 
 当前为 1.0.0-rc.1，供验收。支持 Apple Silicon 和 Intel 的 Universal 包最低系统声明为 macOS 13，尚未完成全机型和系统版本验证。下载同一批次 DMG 和 SHA256SUMS，在下载目录执行 `shasum -a 256 -c SHA256SUMS`。打开 DMG，把 Folio 拖到 Applications，再推出镜像，从应用程序启动。
