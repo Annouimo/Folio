@@ -1266,6 +1266,9 @@ func View(e *Editor, o Options) ui.Element {
 	pane.Children(func() {
 		scroll := ui.ScrollView().Key("page-scroll").Style(s.Grow(1), s.MinHeight(0))
 		scroll.TrackScroll(e.Scroll.Track())
+		if o.Folio {
+			folioBars(c, scroll, e.Scroll.Track())
+		}
 		scrollSize := scroll.Size()
 		windowSize := c.Size()
 		scroll.Children(func() {

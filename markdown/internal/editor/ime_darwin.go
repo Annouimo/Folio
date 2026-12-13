@@ -71,6 +71,10 @@ func DismissNativeIME() {
 }
 
 func init() {
+	permanentBars = func() bool {
+		cls := objc.GetClass("NSScroller")
+		return cls != 0 && objc.ID(cls).Send(objc.RegisterName("preferredScrollerStyle")) == 0
+	}
 	clipboardGeneration = func() uintptr {
 		c := objc.GetClass("NSPasteboard")
 		if c == 0 {
