@@ -12,7 +12,7 @@ func (a *App) settings() {
 	p := a.p
 	apply := func() { a.remember(); a.redraw() }
 	group := func(name string) {
-		u.Row().Style(s.Height(35), s.Align(s.Center)).Children(func() { u.Text(name).Style(s.FontSize(13), s.TextColor(p.accent), s.FontWeight(600)) })
+		u.Row().Style(s.Height(42), s.PaddingTop(8), s.Align(s.Center)).Children(func() { u.Text(name).Style(s.FontSize(13), s.TextColor(p.accent), s.FontWeight(600)) })
 	}
 	row := func(name string, control func()) {
 		u.Row().Style(s.Height(40), s.Align(s.Center), s.Gap(5)).Children(func() { label(name, 14, p.ink); u.Spacer(); control() })
@@ -74,9 +74,9 @@ func (a *App) settings() {
 		if v == 0 {
 			v = 16
 		}
-		a.icon("减小字号", iconMinus, func() { o.Size = max(12, v-1); apply() })
+		a.iconState("减小字号", iconMinus, func() { o.Size = max(12, v-1); apply() }, v <= 12)
 		label(fmt.Sprint(v), 14, p.ink)
-		a.icon("增大字号", iconPlus, func() { o.Size = min(28, v+1); apply() })
+		a.iconState("增大字号", iconPlus, func() { o.Size = min(28, v+1); apply() }, v >= 28)
 	})
 	group("写作")
 	toggle("自动保存", &a.Manual, true)
@@ -88,6 +88,7 @@ func (a *App) settings() {
 	toggle("自动换行", &o.NoWrap, true)
 	toggle("粘贴时格式化代码", &o.NoFormat, true)
 	group("快捷键")
+	label("全局快捷键不可用时，仍可在窗口内按 ⌘J。", 12, p.muted)
 	toggle("全局打开今日日记", &a.DisableHotkey, true)
 	row("录入快捷键", func() {
 		k, _ := u.ParseKeyShortcut(a.Hotkey)

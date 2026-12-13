@@ -72,7 +72,7 @@ func (a *App) images(d *workspace.Session) func(string) image.Image {
 // 代码：自动换行与粘贴格式化开关。快捷键：全局 ⌘J 开关与直接录入，提示冲突。
 // 工作区：列表内直接选择、添加、移除和排序，保留无触控板用户的操作路径。
 // 移除只解除关联，保留单个 Journal 限制。关闭设置后恢复原编辑焦点与滚动位置。
-// 首发修正：Git 列表用复选框与中文状态，独立滚动。固定说明和主按钮，
+// Git 列表用复选框与中文状态，独立滚动。固定说明和主按钮，
 // 无效选择不可提交。显示提交、推送及重试状态，成功提示自动收起，错误可关闭。
 func (a *App) controls() {
 	w := a.space()
@@ -87,8 +87,14 @@ func (a *App) controls() {
 	u.Row().Style(s.Height(60), s.NoShrink(true), s.Padding(0, 24), s.Align(s.Center)).Children(func() {
 		label(map[string]string{"quit": "退出 Folio", "git": "提交并推送", "new": "新建文档", "settings": "偏好设置", "reload": "重新载入", "rename": "移动或重命名", "folder": "新建文件夹", "remove": "移除工作区", "archive": "归档文档"}[a.panel], 18, p.ink)
 		u.Spacer()
-		a.icon("关闭", iconX, func() { a.show("") })
+		if !a.busy {
+			a.icon("关闭", iconX, func() { a.show("") })
+		}
 	})
+	if a.panel == "git" {
+		a.gitPanel()
+		return
+	}
 	view := u.ScrollView().Style(s.Grow(1), s.MinHeight(0))
 	if a.panel == "settings" {
 		view.TrackScroll(a.settingsScroll)
@@ -139,32 +145,7 @@ func (a *App) controls() {
 				action("确定", submit)
 			case "settings":
 				a.settings()
-			case "git":
-				label(a.review.Branch+"   →   "+a.review.Target, 16, p.accent)
-				if a.pending != nil && a.pending.Root == w.Root {
-					action("重试推送已提交版本", func() { a.submit(true) })
-				}
-				if len(a.review.Changes) == 0 {
-					label("没有未提交的文件", 14, p.muted)
-					action("推送当前提交", func() { a.submit(true) })
-					return
-				}
-				for i, c := range a.review.Changes {
-					prefix := "○   "
-					if c.Selected {
-						prefix = "✓   "
-					}
-					action(prefix+c.Kind+"    "+c.Path, func() {
-						a.review.Changes[i].Selected = !c.Selected
-						if w.Journal && a.field.Peek() == a.suggested {
-							a.suggested = a.review.Suggest()
-							a.field.Set(a.suggested)
-						}
-						a.redraw()
-					})
-				}
-				field("提交说明", func() {})
-				action("确认提交并推送", func() { a.submit(false) })
+
 			}
 		})
 	})
@@ -232,7 +213,7 @@ func (a *App) export(pdf bool) {
 		a.post(func() {
 			a.warn(err)
 			if err == nil && path != "" {
-				a.notice.Set("已导出 " + path)
+				a.success.Set("已导出 " + path)
 			}
 		})
 	}()
@@ -253,6 +234,7 @@ func (a *App) inspect() {
 		}
 	}
 	a.show("git")
+	a.phase = "正在检查仓库…"
 	a.busy = true
 	go func() {
 		r, err := git.Inspect(w.Root)
@@ -285,6 +267,14 @@ func (a *App) submit(retry bool) {
 		r = *a.pending
 	}
 	msg := a.field.Peek()
+	if !retry && !r.CanCommit(msg) {
+		return
+	}
+	a.gitError = ""
+	a.phase = "正在提交…"
+	if retry {
+		a.phase = "正在推送…"
+	}
 	a.busy = true
 	a.redraw()
 	go func() {
@@ -294,12 +284,15 @@ func (a *App) submit(retry bool) {
 		}
 		committed := err == nil
 		if committed {
+			if !retry {
+				a.post(func() { a.phase = "正在推送…"; a.redraw() })
+			}
 			err = r.Push()
 		}
 		a.post(func() {
 			a.busy = false
 			if err != nil {
-				a.warn(err)
+				a.gitError = err.Error()
 				if committed {
 					a.pending = &r
 					a.review.Changes = nil
@@ -308,7 +301,7 @@ func (a *App) submit(retry bool) {
 				return
 			}
 			a.pending = nil
-			a.notice.Set("已推送至 " + r.Target)
+			a.success.Set("已推送至 " + r.Target)
 			a.show("")
 		})
 	}()

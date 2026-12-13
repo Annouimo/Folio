@@ -4,7 +4,6 @@ package ui
 // 侧栏单独平移，正文和顶栏不参与逐帧重建。松手确定目标前不改变文档。
 
 import (
-	"github.com/Annouimo/Folio/journal"
 	"math"
 	"time"
 
@@ -254,11 +253,8 @@ func (a *App) strip() {
 			b.Active = i
 			b.p = a.p
 			b.entries = a.previews[w]
-			d, ok := journal.Parse(w.Path)
-			if !ok {
-				d = time.Now()
-			}
-			b.anchor(d)
+			b.months = a.months
+			b.restoreSidebar(w)
 			page(by, b)
 			// 过渡期间预览只绘制，不接收点击或文件操作。
 			ui.Box().Style(style.Position(style.Absolute), style.Width(rail), style.Height(style.Fill)).OnClick(func() {})

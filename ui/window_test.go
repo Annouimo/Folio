@@ -38,8 +38,14 @@ func demo(j bool) *App {
 	return a
 }
 func TestWindow(t *testing.T) {
-	for _, mode := range []string{"journal", "writing", "welcome", "settings", "commit", "dark", "more", "preferences", "swipe", "template", "git-dark"} {
-		a := demo(mode != "writing")
+	for _, mode := range []string{"journal", "writing", "welcome", "settings", "commit", "dark", "more", "preferences", "swipe", "template", "git-dark", "writing-light", "settings-dark", "more-dark"} {
+		a := demo(mode != "writing" && mode != "writing-light")
+		if mode == "writing-light" {
+			a.Appearance = 1
+		}
+		if strings.HasSuffix(mode, "-dark") {
+			a.Appearance = 2
+		}
 		if mode == "template" {
 			a.Appearance = 2
 			src := "## 日志\n\n- "
@@ -63,7 +69,7 @@ func TestWindow(t *testing.T) {
 				{Path: "2026/12/2026-12-10.md", Kind: "?"},
 				{Path: "2026/12/2026-12-11.md", Kind: "?"},
 				{Path: "2026/12/2026-12-12.md", Kind: "?"},
-				{Path: "template.md", Kind: "M"},
+				{Path: "template.md", Kind: "M"}, {Path: "草稿.md", Kind: "D"},
 			}}
 			a.review.Defaults(time.Date(2026, 12, 12, 7, 30, 0, 0, time.Local))
 			a.suggested = a.review.Suggest()
@@ -75,13 +81,13 @@ func TestWindow(t *testing.T) {
 		if mode == "preferences" {
 			a.Spaces = append(a.Spaces, demo(false).space())
 		}
-		if mode == "settings" || mode == "preferences" {
+		if mode == "settings-dark" || mode == "settings" || mode == "preferences" {
 			a.show("settings")
 		}
 		tt := u.NewTester(a.View, 1180, 800)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
-		if mode == "more" {
+		if strings.HasPrefix(mode, "more") {
 			if err := tt.Click("更多"); err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +112,7 @@ func TestWindow(t *testing.T) {
 			}
 			f.Close()
 		}
-		if mode == "more" {
+		if strings.HasPrefix(mode, "more") {
 			tt.Key(0, u.KeyEscape)
 			tt.Frame()
 			before := a.doc().Editor.Text()
@@ -117,7 +123,7 @@ func TestWindow(t *testing.T) {
 		}
 		if mode == "commit" {
 			a.field.Set("journal: 自定义说明")
-			if err := tt.Click("○   M    template.md"); err != nil {
+			if err := tt.Click("选择 template.md"); err != nil {
 				t.Fatal(err)
 			}
 			if a.field.Peek() != "journal: 自定义说明" || !a.review.Changes[3].Selected {
@@ -340,5 +346,128 @@ func TestPagerBoundaries(t *testing.T) {
 	scroll(500, true)
 	if a.Active != 0 {
 		t.Fatal("momentum")
+	}
+}
+
+func TestCalendarIndependentOfToday(t *testing.T) {
+	a := demo(true)
+	a.config = filepath.Join(t.TempDir(), "session.json")
+	a.dispatch = func(func()) {}
+	a.Spaces = append(a.Spaces, demo(false).space())
+	w := a.space()
+	now := time.Now()
+	w.Path = now.Format("2006/01/2006-01-02.md")
+	w.Current.Path = w.Path
+	a.month = time.Date(now.Year()-1, 6, 1, 0, 0, 0, 0, time.Local)
+	a.placeMonth(478)
+	a.pendingAnchor = false
+	tt := u.NewTester(a.View, 1100, 720)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Scroll(u.Point{X: 110, Y: 340}, 0, 39)
+	tt.Advance(time.Second)
+	y, month := a.scroller.Y(), a.month
+	if y == 478 || w.CalendarY != y {
+		t.Fatal("no manual scroll", y, w.CalendarY)
+	}
+	check := func(b *App) {
+		t.Helper()
+		if b.month != month || b.scroller.Y() != y || b.space().Path != w.Path {
+			t.Fatal("shifted", b.month, b.scroller.Y(), y, b.space().Path)
+		}
+	}
+	a.open(w.Path, false, 1)
+	tt.Frame()
+	check(a)
+	tt.Resize(940, 690)
+	tt.Frame()
+	check(a)
+	a.activate(1)
+	tt.Frame()
+	b := New("")
+	b.Settings = a.Settings
+	b.Active = 0
+	b.restoreSidebar(w)
+	view := u.NewTester(b.View, 940, 690)
+	view.Frame()
+	check(b)
+	a.activate(0)
+	tt.Frame()
+	tt.Advance(time.Second)
+	check(a)
+	a.remember()
+	restored := New(a.config)
+	restored.restoreSidebar(restored.space())
+	r := u.NewTester(restored.View, 940, 690)
+	r.Frame()
+	r.Advance(time.Second)
+	check(restored)
+	tt.Key(u.Cmd, u.KeyJ)
+	tt.Advance(time.Second)
+	if a.month.Format("2006-01") != now.Format("2006-01") {
+		t.Fatal("today")
+	}
+}
+func TestRelativeTitle(t *testing.T) {
+	if parentPath("AGENTS.md") != "" || parentPath("文艺/第一幕.md") != "文艺" {
+		t.Fatal("parent")
+	}
+	a := demo(false)
+	a.space().Path = "AGENTS.md"
+	tt := u.NewTester(a.View, 760, 480)
+	tt.Frame()
+	if !tt.HasText("AGENTS.md") {
+		t.Fatal("root title")
+	}
+	if err := tt.Click("切换侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	if tt.HasText(a.space().Root) || !tt.HasText("AGENTS.md") {
+		t.Fatal("duplicate")
+	}
+}
+
+func TestQuitDuringWriteAndSeparatePaths(t *testing.T) {
+	a := New("")
+	tasks := make(chan func(), 20)
+	a.dispatch = func(fn func()) { tasks <- fn }
+	for _, word := range []string{"甲", "乙"} {
+		root := t.TempDir()
+		d, err := workspace.Open(root, "同名.md", false, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Spaces = append(a.Spaces, &workspace.Space{Root: root, Path: d.Path, Current: d})
+		d.Editor.Insert(word)
+		a.save(d, nil)
+	}
+	if a.Quit() {
+		t.Fatal("quit during write")
+	}
+	for range 2 {
+		select {
+		case f := <-tasks:
+			f()
+		case <-time.After(5 * time.Second):
+			t.Fatal("save timeout")
+		}
+	}
+	for i, w := range a.Spaces {
+		b, err := os.ReadFile(filepath.Join(w.Root, w.Path))
+		if err != nil || strings.TrimSpace(string(b)) != []string{"甲", "乙"}[i] {
+			t.Fatal("wrong workspace", err, string(b))
+		}
+	}
+}
+func TestSuccessExpires(t *testing.T) {
+	a := demo(true)
+	tt := u.NewTester(a.View, 900, 640)
+	tt.Frame()
+	a.success.Set("完成")
+	a.notice.Set("持久错误")
+	tt.Frame()
+	tt.Advance(4 * time.Second)
+	if a.success.Peek() != "" || a.notice.Peek() == "" {
+		t.Fatal("notification lifetime")
 	}
 }

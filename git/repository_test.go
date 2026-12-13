@@ -104,3 +104,14 @@ func TestScopeAndRetry(t *testing.T) {
 		t.Fatal("retry")
 	}
 }
+
+func TestEmptyReview(t *testing.T) {
+	r := Review{Changes: []Change{{Path: "test.md", Kind: "M"}}}
+	if r.CanCommit("note") {
+		t.Fatal("empty selection")
+	}
+	r.Changes[0].Selected = true
+	if r.CanCommit(" journal: ") || r.CanCommit("  ") || !r.CanCommit("说明") {
+		t.Fatal("message validation")
+	}
+}

@@ -53,13 +53,16 @@ type App struct {
 	review              git.Review
 	suggested           string
 	busy                bool
+	phase, gitError     string
+	gitScroll           *u.ScrollState
+	success             *u.Signal[string]
 	pending             *git.Review
 	readyQuit           bool
 	queued              map[*workspace.Session]*time.Timer
 }
 
 func New(file string) *App {
-	a := &App{offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*time.Timer{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
+	a := &App{success: u.NewSignal(""), offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*time.Timer{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
 	if file != "" {
 		b, err := os.ReadFile(file)
 		if err == nil {
@@ -167,8 +170,9 @@ func (a *App) available() bool {
 	}
 	return true
 }
-// 首发修正：按工作区保存月历窗口和视口偏移，分页预览与落定共用同一现场。
-// 激活不应无条件重建 scroller 并调用 anchor。重启恢复，旧配置无现场时才初始化。
+
+// 按工作区保存月历窗口和视口偏移，分页预览与落定共用同一现场。
+// 旧配置无视口时定位今天，后续按本地年月恢复。
 func (a *App) activate(i int) {
 	if !a.available() || i < 0 || i >= len(a.Spaces) {
 		return
@@ -183,7 +187,7 @@ func (a *App) activate(i int) {
 	if w.Expanded == nil {
 		w.Expanded = map[string]bool{}
 	}
-	a.scroller = u.NewScrollState()
+	a.pendingAnchor = false
 	a.entries = a.previews[w]
 	// 只预读左右相邻的目录，不打开非活动正文。
 	for _, j := range []int{i - 1, i + 1} {
@@ -207,14 +211,7 @@ func (a *App) activate(i int) {
 			})
 		}()
 	}
-	a.months = map[string]map[int]bool{}
-	d, ok := journal.Parse(w.Path)
-	if !ok {
-		d = time.Now()
-	}
-	if w.Journal {
-		a.anchor(d)
-	}
+	a.restoreSidebar(w)
 	if w.Current != nil {
 		w.Current.Editor.Focus()
 	} else if w.Path != "" {
@@ -338,7 +335,9 @@ func (a *App) refresh() {
 			a.warn(err)
 			a.entries = tree
 			a.previews[w] = tree
-			a.months = months
+			if w.Journal {
+				a.months = months
+			}
 			a.nav.Set(a.nav.Peek() + 1)
 		})
 	}()
@@ -425,10 +424,6 @@ func (a *App) openPanel(p string, create bool, history int, panel string) {
 			if panel != "" {
 				a.show(panel)
 				a.field.Set(p)
-			}
-			if date, ok := journal.Parse(p); ok && w.Journal && history != 1 {
-				a.anchor(date)
-				a.refresh()
 			}
 			a.redraw()
 			a.remember()

@@ -16,7 +16,10 @@ import (
 )
 
 type Space struct {
-	Root, Path    string
+	Root, Path string
+	// 月历窗口与正文路径独立。中心月采用本地年月，避免跨时区换日。
+	CalendarMonth string  `json:",omitempty"`
+	CalendarY     float32 `json:",omitempty"`
 	Journal       bool
 	Expanded      map[string]bool
 	Position      markdown.Position

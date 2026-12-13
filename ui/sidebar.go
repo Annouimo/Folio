@@ -12,6 +12,7 @@ package ui
 import (
 	"fmt"
 	"github.com/Annouimo/Folio/journal"
+	"github.com/Annouimo/Folio/workspace"
 	s "github.com/egoist/mygo/style"
 	u "github.com/egoist/mygo/ui"
 	"path/filepath"
@@ -23,6 +24,28 @@ const rail = 252
 func monthHeight(m time.Time) float32 {
 	return 42 + float32(((int(m.Weekday())+6)%7+m.AddDate(0, 1, -1).Day()+6)/7)*30
 }
+func (a *App) restoreSidebar(w *workspace.Space) {
+	a.scroller = u.NewScrollState()
+	if !w.Journal {
+		return
+	}
+	m, err := time.ParseInLocation("2006-01", w.CalendarMonth, time.Local)
+	if err != nil {
+		a.anchor(time.Now())
+		return
+	}
+	a.month = m
+	a.scroller.ScrollTo(0, max(0, w.CalendarY))
+}
+func (a *App) placeMonth(y float32) {
+	w := a.space()
+	y = max(0, y)
+	if w != nil && w.Journal {
+		w.CalendarMonth = a.month.Format("2006-01")
+		w.CalendarY = y
+	}
+	a.scroller.ScrollTo(0, y)
+}
 func (a *App) anchor(d time.Time) {
 	a.month = time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, d.Location())
 	// 只在显式定位时设置目标。窗口尚未布局时等首帧，后续滚动不再校准。
@@ -30,7 +53,7 @@ func (a *App) anchor(d time.Time) {
 	for i := -5; i <= 0; i++ {
 		y += monthHeight(a.month.AddDate(0, i, 0))
 	}
-	a.scroller.ScrollTo(0, max(0, y-a.height+138))
+	a.placeMonth(y - a.height + 138)
 	a.pendingAnchor = a.height == 0
 }
 func (a *App) side() {
@@ -67,9 +90,22 @@ func (a *App) side() {
 		if w.Journal && a.dispatch != nil {
 			// 靠近边界时换入相邻两个月，并补偿移入/移出月份的准确高度。
 			scroll := a.scroller
+			first := true
 			u.Watch(scroll.Y, func(y, prev float32) {
+				if first {
+					first = false
+					return
+				}
+				if scroll != a.scroller || a.space() != w {
+					return
+				}
+				restore := y == w.CalendarY
+				w.CalendarY = y
+				if restore {
+					return
+				}
 				maxY := scroll.MaxY()
-				if scroll != a.scroller || maxY < 600 || prev == y {
+				if maxY < 240 || prev == y {
 					return
 				}
 				delta := 0
@@ -146,6 +182,9 @@ func (a *App) side() {
 								}
 								u.Icon(chevron).Style(s.FontSize(13), s.TextColor(p.muted))
 							}
+							if !entry.Dir {
+								u.Box().Style(s.Width(13))
+							}
 							u.Icon(glyph).Style(s.FontSize(15), s.TextColor(p.muted))
 							u.Box().Style(s.Width(8))
 							label(name, 14, p.ink)
@@ -160,7 +199,7 @@ func (a *App) side() {
 // 隐藏日历右侧常驻滚动条，保留滚动，滚动反馈不得遮挡周日列。
 // 初次定位和回到今天时将本月完整放在视口下部，优先展示历史月份。手动滚动不回拉。
 // 月份标题经过固定星期栏时避免半截文字重叠，跨月补页不跳动。
-// 首发修正：选中日期与正在浏览的月份相互独立。普通选日、补页和取消滑动保持视口。
+// 选中日期与正在浏览的月份相互独立。普通选日、补页和取消滑动保持视口。
 // 仅初次无现场、今天按钮和 ⌘J 主动定位本月。恢复偏移时避免触发额外补月。
 func (a *App) calendar(m time.Time, top float32) {
 	p := a.p
@@ -223,7 +262,7 @@ func (a *App) shiftMonths(delta int, y float32) {
 		y += monthHeight(first.AddDate(0, i, 0))
 	}
 	a.month = a.month.AddDate(0, delta, 0)
-	a.scroller.ScrollTo(0, max(0, y))
+	a.placeMonth(y)
 	a.nav.Set(a.nav.Peek() + 1)
 	a.refresh()
 }

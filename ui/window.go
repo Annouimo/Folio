@@ -15,6 +15,8 @@ import (
 	u "github.com/egoist/mygo/ui"
 
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 func label(text string, size float32, c s.Color) {
@@ -39,6 +41,10 @@ func (a *App) show(panel string) {
 	a.stopPaging()
 	a.opening++
 	a.panel = panel
+	if panel == "git" {
+		a.gitError = ""
+		a.gitScroll = u.NewScrollState()
+	}
 	a.field = u.NewSignal("")
 	if panel == "settings" {
 		a.settingsScroll = u.NewScrollState()
@@ -49,7 +55,7 @@ func (a *App) show(panel string) {
 	a.redraw()
 }
 
-// 首发修正：普通工作区仅显示相对父路径和文件名，不拼接根目录名。
+// 普通工作区仅显示相对父路径和文件名，不拼接根目录名。
 // 根文件略去点号和分隔符。空间不足先缩短父路径，保留文件名。
 // 日记顶栏仅显示日期与星期，省去重复的 Journal；普通文档保留路径。
 // 顶栏约 46 pt，按系统窗口控制区与实际侧栏宽度布局。panel-left 靠侧栏右缘，
@@ -61,6 +67,11 @@ func (a *App) show(panel string) {
 // 右上角更多使用锚定按钮的紧凑弹出菜单，保留正文现场，Esc 或点外部收起并恢复焦点。
 func (a *App) View() {
 	c := u.Current()
+	u.Watch(a.success.Get, func(msg, prev string) {
+		if msg != "" {
+			u.OnCleanup(c.After(3*time.Second, func() { a.success.Set("") }))
+		}
+	})
 	u.Shortcut(u.Cmd, u.KeyJ, a.today)
 	u.Shortcut(u.Cmd, u.KeyComma, a.SettingsPanel)
 	u.Shortcut(u.Cmd, u.KeyS, func() { a.save(a.doc(), nil) })
@@ -117,8 +128,12 @@ func (a *App) View() {
 						label(date.Format("2006 年 1 月 2 日"), 15, p.ink)
 						label("星期"+string([]rune("日一二三四五六")[date.Weekday()]), 14, p.muted)
 					} else if w.Path != "" {
-						label(filepath.Join(filepath.Base(w.Root), filepath.Dir(w.Path)), 14, p.muted)
-						label(filepath.Base(w.Path), 15, p.ink)
+						if parent := parentPath(w.Path); parent != "" {
+							u.Row().Style(s.MinWidth(0), s.Overflow(s.Clip), s.Justify(s.End)).Children(func() {
+								u.Text(parent+" /").Style(s.SingleLine(true), s.NoShrink(true), s.FontSize(14), s.TextColor(p.muted))
+							})
+						}
+						u.Text(filepath.Base(w.Path)).Style(s.NoShrink(true), s.SingleLine(true), s.FontSize(15), s.TextColor(p.ink))
 					}
 				})
 				if w != nil {
@@ -149,6 +164,11 @@ func (a *App) View() {
 						return
 					}
 					d.Editor.View(markdown.Options{Width: width, Theme: a.theme, Preferences: a.Writing, Changed: func() { a.change(d) }, LoadPreview: a.preview(d), Attach: func() { a.attach(d) }, Link: a.follow})
+					u.DynamicOn(a.success.Get, func(v string) {
+						if v != "" {
+							u.Row().Style(s.Position(s.Absolute), s.Bottom(24), s.Right(32), s.Background(p.bar), s.Radius(9), s.Padding(9, 15)).Children(func() { label(v, 13, p.ink) })
+						}
+					})
 					u.DynamicOn(a.status.Get, func(v string) {
 						if v != "" {
 							u.Row().Style(s.Position(s.Absolute), s.Bottom(12), s.Left(14)).Children(func() { label(v, 11, p.muted) })
@@ -175,8 +195,8 @@ func (a *App) View() {
 						h = 666
 						width = 584
 					} else if a.panel == "git" {
-						h = 424
-						width = 508
+						h = 480
+						width = 548
 					}
 					panel.Style(s.Width(width), s.Height(min(h, l.height-56)), s.Background(p.paper), s.Radius(16), s.Overflow(s.Clip)).Children(a.controls)
 				})
@@ -185,7 +205,10 @@ func (a *App) View() {
 	})
 }
 func (a *App) icon(name string, glyph *u.SVG, click func()) {
-	b := u.ButtonBase().KeepFocus().Label(name).Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Hover(s.Background(a.p.accent.Alpha(.12))))
+	a.iconState(name, glyph, click, false)
+}
+func (a *App) iconState(name string, glyph *u.SVG, click func(), disabled bool) {
+	b := u.ButtonBase().Disabled(disabled).KeepFocus().Label(name).Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Hover(s.Background(a.p.accent.Alpha(.12))))
 	if name != "关闭" {
 		b.Tooltip(name)
 	}
@@ -212,4 +235,12 @@ func (a *App) empty() {
 			}
 		}
 	})
+}
+
+func parentPath(path string) string {
+	dir := filepath.Dir(path)
+	if dir == "." {
+		return ""
+	}
+	return strings.ReplaceAll(filepath.ToSlash(dir), "/", " / ")
 }

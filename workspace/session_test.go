@@ -132,6 +132,11 @@ func TestEmptyBullet(t *testing.T) {
 			t.Fatal("unexpected write")
 		}
 		d.Editor.Insert("今天")
+		d.Editor.Undo()
+		if strings.Contains(d.Editor.Text(), "今天") {
+			t.Fatal("undo")
+		}
+		d.Editor.Redo()
 		q := make(chan func(), 1)
 		if !d.Begin(func(f func()) { q <- f }, func() {}) {
 			t.Fatal("save")
@@ -140,6 +145,48 @@ func TestEmptyBullet(t *testing.T) {
 		r, err := Open(root, date, true, false)
 		if err != nil || !strings.Contains(r.Disk.Text, "- 今天") || strings.Contains(r.Disk.Text, "Marker") || r.Editor.Text() != d.Editor.Text() {
 			t.Fatal(err, d.Failure, d.Editor.Text(), d.Disk.Text)
+		}
+	}
+}
+
+func TestExternalMoveAndReadOnly(t *testing.T) {
+	for _, cause := range []string{"move", "delete", "readonly"} {
+		root := t.TempDir()
+		path := filepath.Join(root, "a.md")
+		mode := os.FileMode(0600)
+		if cause == "readonly" {
+			mode = 0400
+		}
+		if err := os.WriteFile(path, []byte("原文"), mode); err != nil {
+			t.Fatal(err)
+		}
+		d, err := Open(root, "a.md", false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Dirty() {
+			t.Fatal("read mutated")
+		}
+		if cause == "move" {
+			err = os.Rename(path, path+".old")
+		} else if cause == "delete" {
+			err = os.Remove(path)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Editor.Insert("保留")
+		q := make(chan func(), 1)
+		if !d.Begin(func(f func()) { q <- f }, func() {}) {
+			t.Fatal("save")
+		}
+		(<-q)()
+		if !d.Dirty() || d.Failure == nil || !strings.Contains(d.Editor.Text(), "保留") {
+			t.Fatal("lost edit", cause)
+		}
+		b, err := os.ReadFile(path)
+		if cause == "readonly" && string(b) != "原文" || cause != "readonly" && !os.IsNotExist(err) {
+			t.Fatal("overwrite")
 		}
 	}
 }
