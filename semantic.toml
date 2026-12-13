@@ -36,6 +36,7 @@ files."clipboard.go" = { name = "剪贴板", method = "系统接收文本，进�
 ["markdown/internal/document"]
 name = "文档与撤销"
 method = "块树表达结构，叶节点索引连接文本位置与编辑操作"
+files."engine.go" = { name = "编辑事务", method = "撤销与重做恢复历史后按新版本通知观察者" }
 files."textedit.go" = { name = "编辑历史", method = "纯文字修改保留局部内容，结构变动使用完整快照" }
 files."index.go" = { name = "文本位置索引" }
 
@@ -87,18 +88,21 @@ leaf = true
 
 ["packaging"]
 name = "macOS 打包"
-method = "合并双架构程序，临时签名后挂载镜像检查安装副本"
+method = "独立构建 arm64 与 x86_64，临时签名、挂载检查并合并校验清单"
 files."version.json" = { name = "版本与构建号" }
 files."dmg.sh" = { name = "镜像与安装校验" }
 files."macos.py" = { name = "构建应用包" }
 
 [".github/workflows"]
 name = "验证包构建"
-method = "在 dev 生成限期下载的镜像与校验值，不创建 Release"
+method = "两模块回归与竞态检查通过后，仅在 dev 生成限期验收包"
+
+files."macos-candidate.yml" = { name = "回归门禁、测试报告与分架构镜像" }
 
 ["docs"]
 name = "开发交接"
 method = "按轮次记录变更范围与验收场景，长期取舍见 design.md"
+files."v1-notes.md" = { name = "首发说明草稿" }
 files."v1-release.md" = { name = "首发交接", method = "验证保存与分架构安装，验收后按同一提交发布" }
 files."writing-polish.md" = { name = "日常写作体验收尾", method = "精简交互、协调工作区过渡，复测静置与保存" }
 files."editor-refactor.md" = { name = "编辑器精简记录" }

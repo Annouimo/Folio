@@ -2,15 +2,29 @@
 
 Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接存为 UTF-8 Markdown，可用外部工具查看。采用 Go、MyGo 和独立的 [Markdown 编辑器](markdown/upstream.md)。
 
-正在准备 [v1.0.0 分架构发行包](docs/v1-release.md)。以下安装说明对应现有开发验证包。
+## 下载与安装
 
-## 安装和升级
+Folio 1.0.0 支持 macOS 13 及以上。打开苹果菜单中的「关于本机」，按芯片选择一份镜像。
 
-当前开发验证包为 1.0.0-dev.5，上一候选版为 1.0.0-rc.1。支持 Apple Silicon 和 Intel 的 Universal 包最低系统声明为 macOS 13，尚未完成全机型和系统版本验证。下载同一批次 DMG 和 SHA256SUMS，在下载目录执行 `shasum -a 256 -c SHA256SUMS`。打开 DMG，把 Folio 拖到 Applications，再推出镜像，从应用程序启动。
+| 关于本机 | 安装包 |
+| --- | --- |
+| Apple M 系列 | `Folio-1.0.0-macOS-arm64.dmg` |
+| Intel 处理器 | `Folio-1.0.0-macOS-x86_64.dmg` |
 
-升级前保存全部文档、退出旧版并备份工作区和旧版应用。替换 Folio.app 即可，保留原目录和 `~/Library/Application Support/Folio/session.json`。回退前同样先保存并退出，再换回旧应用。配置只保存现场和偏好，不能替代正文备份。
+验收期间从 [GitHub Actions](https://github.com/Annouimo/Folio/actions/workflows/macos-candidate.yml) 中选择对应提交的成功构建，登录后下载对应架构的 Artifact。解压后，保留 DMG 和同批次的 `SHA256SUMS`。
 
-验证包使用本地临时签名，未使用 Developer ID 和 Apple 公证。若系统拒绝启动，请先检查来源、校验值和 `codesign --verify --strict --verbose=2 /Applications/Folio.app` 的输出。校验异常时停止安装，保留旧版。不要全局关闭系统安全检查。
+在终端切换到解压目录，按实际下载的架构执行其中一条命令，确认输出包含对应文件名和 `OK`。
+
+~~~sh
+grep 'arm64.dmg$' SHA256SUMS | shasum -a 256 -c -
+grep 'x86_64.dmg$' SHA256SUMS | shasum -a 256 -c -
+~~~
+
+打开镜像，把 Folio.app 拖入「应用程序」，推出镜像后启动。应用使用临时签名，未使用 Developer ID，未经 Apple 公证。若 macOS 拒绝启动，先确认下载来源、校验值及 `codesign --verify --strict --verbose=2 /Applications/Folio.app` 的结果。校验失败时停止安装。仅在确认来源可信后使用系统「隐私与安全性」提供的单应用放行选项。不要全局关闭系统保护。
+
+### 升级与回退
+
+保存文档并退出旧版，备份工作区、原 Folio.app 及 `~/Library/Application Support/Folio/session.json`。替换应用即可，两种架构使用相同的应用标识、偏好路径和工作区。首次启动时核对原工作区、偏好和日记。若需回退，先备份升级后新增或修改的正文，退出并换回旧应用，必要时再恢复配置。配置只记录现场和偏好，不能替代正文备份。
 
 ## 使用
 
@@ -46,13 +60,13 @@ Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接�
 
 ~~~sh
 go run .
-go test ./...
-(cd markdown && go test ./...)
+go test ./... && go vet ./... && go test -race ./...
+(cd markdown && go test ./... && go vet ./...)
 bash packaging/dmg.sh   # macOS，需 Python 3 和 Xcode 命令行工具
 ~~~
 
-版本与构建号读取 packaging/version.json。在 macOS 上构建会临时签名、创建镜像、验证挂载及双架构、复制到临时 Applications、卸载镜像，再用隔离配置启动当前架构进程 5 秒。输出在 dist，分发 DMG 和 SHA256SUMS。单独运行 `python3 packaging/macos.py` 仅生成跨平台打包中间件 ZIP，不能替代签名和镜像检查。
+版本与构建号读取 `packaging/version.json`。在 macOS 上运行脚本会分别编译、临时签名、制作镜像、校验安装副本并汇总哈希。输出位于 `dist`。构建日志标注原生、Rosetta 启动或仅完成静态检查。启动检查使用独立的临时配置。
+
+GitHub Actions 在 dev、main 的推送和面向这两个分支的拉取请求上检查两个模块。在 dev 检查通过后才生成验收包与测试报告，保存 14 天。工作流不创建标签或 Release。
 
 参见[变更记录](CHANGELOG.md)、[设计决策](design.md)、[语义文件树](semantic.toml)和[第三方声明](THIRD_PARTY.md)。
-
-GitHub Actions 的 macOS candidate 仅在 dev 构建。工作流、构建脚本或版本清单推送到 dev 时生成限期 Artifact。工作流进入默认分支后也可手动选择 dev 运行。任务不创建标签或 Release。

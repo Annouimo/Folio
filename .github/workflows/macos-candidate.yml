@@ -1,19 +1,60 @@
-name: macOS candidate
+name: Folio verification
 on:
   workflow_dispatch:
-  # A new workflow cannot be dispatched until it exists on the default branch.
+  pull_request:
+    branches: [dev, main]
   push:
-    branches: [dev]
-    paths:
-      - .github/workflows/macos-candidate.yml
-      - packaging/version.json
-      - packaging/dmg.sh
-      - packaging/macos.py
+    branches: [dev, main]
 permissions:
   contents: read
+
 jobs:
-  universal:
-    if: github.ref == 'refs/heads/dev'
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            markdown/go.sum
+      - name: Install offscreen runtime and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 libvulkan1 libpango-1.0-0 libpangocairo-1.0-0 fonts-dejavu-core fonts-noto-cjk
+      - name: Check both modules and race-test the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          exec > >(tee report/tests.log) 2>&1
+          echo "Folio $GITHUB_SHA | MyGo offscreen | Linux"
+          uname -a
+          go version
+          git --version
+          export FOLIO_MEASURE=1 FOLIO_SHOTS="$RUNNER_TEMP" ARCMD_SNAPSHOT="$RUNNER_TEMP"
+          set -x
+          go test -count=1 -p 1 -v ./...
+          go vet ./...
+          (cd markdown && go test -count=1 -p 1 -v ./... && go vet ./...)
+          go test -count=1 -race -p 1 ./...
+          bash -n packaging/dmg.sh
+          python3 packaging/macos.py --help
+          echo "All checks passed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Folio-tests-${{ github.sha }}
+          path: report/tests.log
+          retention-days: 14
+
+  packages:
+    needs: verify
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -26,13 +67,25 @@ jobs:
           cache-dependency-path: |
             go.sum
             markdown/go.sum
-      - name: Build, sign and verify Universal DMG
-        run: bash packaging/dmg.sh
+      - name: Sign and verify both single-architecture installations
+        run: |
+          sw_vers
+          uname -m
+          go version
+          bash packaging/dmg.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Folio-macOS-universal-${{ github.sha }}
+          name: Folio-macOS-arm64-${{ github.sha }}
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/*.dmg
+            dist/*-macOS-arm64.dmg
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-macOS-x86_64-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/*-macOS-x86_64.dmg
             dist/SHA256SUMS
