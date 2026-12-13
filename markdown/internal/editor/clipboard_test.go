@@ -184,7 +184,7 @@ func TestBodyContextMenuClipboardAndSelection(t *testing.T) {
 		t.Fatal("missing bounds for selection start")
 	}
 	tt.RightClickAt(ui.Point{X: rect.X + 4, Y: rect.Y + rect.H/2})
-	for _, want := range []string{"加粗", "斜体", "删除线", "行内代码", "添加链接", "清除样式", "剪切", "复制", "粘贴", "粘贴为纯文本", "插入元素", "全选"} {
+	for _, want := range []string{"剪切", "复制", "复制为纯文本", "粘贴", "粘贴为纯文本", "全选"} {
 		if _, ok := tt.AccessNamed(want); !ok {
 			t.Fatalf("context menu missing %q", want)
 		}

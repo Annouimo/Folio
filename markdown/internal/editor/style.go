@@ -54,9 +54,6 @@ type Page struct {
 	// page match the host's menus; zero is Marker. White text must read
 	// on it. It does not change the layout, so samePage leaves it out.
 	MenuAccent s.Color
-	// Tints color the slash menu's row icons by block family: blue,
-	// indigo, green, orange, teal, yellow, wathet.
-	Tints map[string]s.Color
 
 	// TagFill is the fill behind a #tag; Tags holds the space-harmonized badge slots.
 	TagFill s.Color
@@ -292,7 +289,6 @@ func samePage(a, b Page) bool {
 
 		a.CodeCard == b.CodeCard &&
 		a.Tokens == b.Tokens &&
-		maps.Equal(a.Tints, b.Tints) &&
 
 		maps.Equal(a.Covers, b.Covers) &&
 		maps.Equal(a.DiagramTones, b.DiagramTones)
@@ -314,7 +310,6 @@ func (p Page) TagBadge(name string, t *ui.Theme) TagBadge {
 }
 
 func clonePage(p Page) Page {
-	p.Tints = maps.Clone(p.Tints)
 
 	p.Covers = maps.Clone(p.Covers)
 	p.DiagramTones = maps.Clone(p.DiagramTones)

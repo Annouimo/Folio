@@ -1394,7 +1394,7 @@ func (e *Engine) ResizeTable(rows bool, delta int) {
 		}
 		if rows {
 			if delta > 0 {
-				table.Children = append(table.Children, Table(1, len(table.Children[0].Children)).Children[0])
+				table.Children = append(table.Children, emptyTableRow(table))
 			} else if len(table.Children) > 1 {
 				table.Children = table.Children[:len(table.Children)-1]
 			}
@@ -1425,7 +1425,7 @@ func (e *Engine) TableInsert(id string, rows bool, at int) {
 		shiftSpans(table, rows, at, 1)
 		if rows {
 			at = max(0, min(at, len(table.Children)))
-			line := Table(1, len(table.Children[0].Children)).Children[0]
+			line := emptyTableRow(table)
 			table.Children = append(table.Children[:at:at], append([]*Block{line}, table.Children[at:]...)...)
 			focus = line.Children[0].ID
 		} else {
@@ -1534,4 +1534,14 @@ func normalizeBlocks(blocks []*Block) {
 		}
 		normalizeBlocks(b.Children)
 	}
+}
+
+// Both Enter and the row controls must preserve Markdown column alignment.
+func emptyTableRow(table *Block) *Block {
+	header := table.Children[0].Children
+	row := Table(1, len(header)).Children[0]
+	for i, cell := range row.Children {
+		cell.Align = header[i].Align
+	}
+	return row
 }

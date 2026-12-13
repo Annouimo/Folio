@@ -220,11 +220,6 @@ func TestMermaidErrorStaysVisibleAndInsertHelpers(t *testing.T) {
 	if len(e3.Doc.Blocks) != 2 || !isMermaidBlock(e3.Doc.Blocks[1]) || e3.mermaidEditing != e3.Doc.Blocks[1].ID {
 		t.Fatalf("InsertMermaidSequence did not insert and focus block: blocks=%+v editing=%q", e3.Doc.Blocks, e3.mermaidEditing)
 	}
-	for _, it := range turnItems(document.NewBlock("paragraph", "hi")) {
-		if it.kind == "mermaid-flow" || it.kind == "mermaid-seq" || it.kind == "mermaid-state" || it.kind == "mermaid-timeline" {
-			t.Fatalf("mermaid insert item %q leaked into turnItems", it.kind)
-		}
-	}
 
 	e4, tt4 := newTester("")
 	focus(e4, tt4)

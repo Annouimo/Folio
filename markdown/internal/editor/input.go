@@ -383,7 +383,12 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 			return false
 		}
 	}
-	if e.slashKeys(ev) || e.completeKeys(ev) {
+	if key == ui.KeyEscape && e.dragID != "" {
+		e.dragID, e.dragActive = "", false
+		e.invalidate()
+		return true
+	}
+	if e.completeKeys(ev) {
 		return true
 	}
 	if e.blockKeys(ev, write) {
@@ -407,10 +412,6 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		e.tableSel = tableSelection{}
 	}
 
-	if e.menuOpen && key == ui.KeyEscape {
-		e.menuOpen, e.menuSub = false, ""
-		return true
-	}
 	if e.listNumOpen && key == ui.KeyEscape {
 		e.listNumOpen = false
 		return true

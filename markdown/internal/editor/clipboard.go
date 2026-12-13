@@ -412,6 +412,9 @@ func (e *Editor) pasteSelection(read func() string) {
 	// code block, if plain text lost leading indentation, recover it from HTML.
 	if htmlStr != "" {
 		doc := ImportHTML(htmlStr)
+		if doc != nil && !inLiteral {
+			portablePastedTables(doc.Blocks)
+		}
 		if !inLiteral {
 			if singleCell, ok := unwrapSingleCellTable(doc); ok {
 				e.UnmarkText()
@@ -604,4 +607,24 @@ func sameTrimmedLines(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// Only normalize a new clipboard fragment. ImportHTML has already expanded
+// spans into a rectangular grid. Keep text in each original anchor cell.
+func portablePastedTables(blocks []*document.Block) {
+	for _, b := range blocks {
+		if b.Kind != "table" || len(b.Children) == 0 {
+			portablePastedTables(b.Children)
+			continue
+		}
+		head := b.Children[0].Children
+		for _, row := range b.Children {
+			for i, c := range row.Children {
+				c.ColSpan, c.RowSpan = 0, 0
+				if i < len(head) {
+					c.Align = head[i].Align
+				}
+			}
+		}
+	}
 }

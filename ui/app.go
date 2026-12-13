@@ -45,6 +45,7 @@ type App struct {
 	scroller            *u.ScrollState
 	generation, opening int
 	pager               pager
+	bodyShift           *u.Signal[float32]
 	offset              *u.Signal[float32]
 	settingsScroll      *u.ScrollState
 	pendingAnchor       bool
@@ -62,7 +63,7 @@ type App struct {
 }
 
 func New(file string) *App {
-	a := &App{success: u.NewSignal(""), offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*pendingSave{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
+	a := &App{bodyShift: u.NewSignal(float32(0)), success: u.NewSignal(""), offset: u.NewSignal(float32(0)), previews: map[*workspace.Space][]workspace.Entry{}, status: u.NewSignal(""), config: file, tick: u.NewSignal(0), nav: u.NewSignal(0), notice: u.NewSignal(""), queued: map[*workspace.Session]*pendingSave{}, scroller: u.NewScrollState(), months: map[string]map[int]bool{}}
 	if file != "" {
 		b, err := os.ReadFile(file)
 		if err == nil {
@@ -344,6 +345,7 @@ func (a *App) refresh() {
 }
 func (a *App) open(p string, create bool, history int) { a.openPanel(p, create, history, "") }
 func (a *App) openPanel(p string, create bool, history int, panel string) {
+	a.interruptTurn()
 	w := a.space()
 	if w == nil || !a.available() {
 		return

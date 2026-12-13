@@ -144,8 +144,8 @@ func TestFirstHeadingH2ToH6MetricsAndPlaceholders(t *testing.T) {
 	if len(h1Ed.rows) == 0 || h1Ed.rows[0].size != 34 {
 		t.Fatalf("H1 first block size = %v, want 34", h1Ed.rows[0].size)
 	}
-	if !h1Ed.isPageTitle(h1Ed.Doc.Blocks[0]) || !h1Ed.Blank() {
-		t.Fatal("empty H1 first block should be page title and Blank()")
+	if !h1Ed.isPageTitle(h1Ed.Doc.Blocks[0]) {
+		t.Fatal("empty H1 first block should be page title")
 	}
 
 	// H2..H6 on Blocks[0] must use standard heading sizes (22, 20, 18, 16, 16), never 34px!
@@ -173,7 +173,6 @@ func TestFirstHeadingH2ToH6MetricsAndPlaceholders(t *testing.T) {
 			t.Fatalf("H%d at Blocks[0] size %v != Blocks[1] size %v", level, ed.rows[0].size, second.rows[1].size)
 		}
 
-		// Empty H2..H6 at Blocks[0] must render without panicking and report Blank() == false.
 		emptyDoc := document.New()
 		emptyDoc.Blocks = []*document.Block{document.NewBlock("heading", "")}
 		emptyDoc.Blocks[0].Level = level
@@ -186,9 +185,6 @@ func TestFirstHeadingH2ToH6MetricsAndPlaceholders(t *testing.T) {
 		}
 		if emptyEd.rows[0].size != wantSizes[level] {
 			t.Fatalf("empty H%d first block size = %v, want %v", level, emptyEd.rows[0].size, wantSizes[level])
-		}
-		if emptyEd.Blank() {
-			t.Fatalf("empty H%d first block should not report Blank() page-title starter state", level)
 		}
 	}
 }
@@ -264,44 +260,8 @@ func TestFirstHeadingAllConversionPaths(t *testing.T) {
 		t.Fatalf("numbered heading text turned into (%q, %d, %q)", b.Kind, b.Level, b.Text())
 	}
 
-	// 2. Slash menu ("/") inside an empty H1 Blocks[0] converts Blocks[0] to H2!
-	slashDoc := document.New()
-	sh1 := document.NewBlock("heading", "")
-	sh1.Level = 1
-	slashDoc.Blocks = []*document.Block{sh1, document.NewBlock("paragraph", "")}
-	se := FromDocument(slashDoc)
-	se.Focus()
-	stt := ui.NewTester(func() {
-		c := ui.Current()
-
-		w := c.Size().Get().Width
-		View(se, Options{Width: w, Theme: c.Theme()})
-	}, 900, 500)
-	stt.Frame()
-	stt.Type("/h2")
-	stt.Frame()
-	if !se.slashOpen {
-		t.Fatal("slash menu did not open in empty Blocks[0] heading")
-	}
-	stt.Key(0, ui.KeyEnter)
-	stt.Frame()
-	if b := se.Doc.Blocks[0]; b.Kind != "heading" || b.Level != 2 || b.Text() != "" {
-		t.Fatalf("slash H2 on Blocks[0] gave (%q, %d, %q)", b.Kind, b.Level, b.Text())
-	}
-
-	// 3. Block handle menu & Backspace at start of Blocks[0] heading!
-	se.TypeTextPlaceholderHelper("美剧")
-	stt.Frame()
-	se.OpenBlockMenu(se.Doc.Blocks[0].ID, "")
-	stt.Frame()
-	if err := stt.Click("三级标题"); err != nil {
-		t.Fatalf("click 三级标题 in block menu: %v", err)
-	}
-	stt.Frame()
-	if b := se.Doc.Blocks[0]; b.Kind != "heading" || b.Level != 3 || b.Text() != "美剧" {
-		t.Fatalf("block menu H3 on Blocks[0] gave (%q, %d, %q)", b.Kind, b.Level, b.Text())
-	}
-
+	se, stt := newTester("## 美剧")
+	focus(se, stt)
 	// Backspace at start of Blocks[0] heading turns it into a paragraph.
 	se.SetSelection(0, 0)
 	stt.Frame()

@@ -71,3 +71,21 @@ func TestLiteralCodeEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestPastedMergedCellsBecomePipeTable(t *testing.T) {
+	d := ImportHTML("<table><tr><th>A</th><th>B</th></tr><tr><td colspan='2'>跨列</td></tr><tr><td rowspan='2'>跨行</td><td>甲</td></tr><tr><td>乙</td></tr></table>")
+	portablePastedTables(d.Blocks)
+	out, err := ExportChecked(d)
+	if err != nil || strings.Contains(out, "<table") {
+		t.Fatal(err, out)
+	}
+	re := ImportMarkdown(out)
+	if len(re.Blocks) != 1 || re.Blocks[0].Kind != "table" {
+		t.Fatal(out)
+	}
+	for _, label := range []string{"跨列", "跨行", "甲", "乙"} {
+		if strings.Count(re.PlainText(), label) != 1 {
+			t.Fatalf("%q lost or duplicated: %s", label, out)
+		}
+	}
+}

@@ -787,15 +787,9 @@ func (e *Editor) caretCell() (*document.Block, bool) {
 	return leaf.Block, cols > 1 || rows > 1
 }
 
-// tableToolbar floats over a selected row or column (insert before,
-// insert after, background, delete) or over cells selected across (merge,
-// split, background).
+// Only row and column controls can open a toolbar. Cell ranges are text selections.
 func (e *Editor) tableToolbar(surface ui.Element) {
 	bounds := surface.Bounds()
-	if id, r, ok := e.cellRange(); ok && e.focused && !e.dragging {
-		e.cellToolbar(bounds, id, r)
-		return
-	}
 	d, ok := e.selectedLine()
 	if !ok {
 		e.tableDanger = false
@@ -813,8 +807,15 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 		before, after, remove = i18n.T("在上方插入行"), i18n.T("在下方插入行"), i18n.T("删除行")
 		beforeIcon, afterIcon = iconInsertAbove, iconInsertBelow
 	}
+	size := ui.Current().Size().Get()
+	width := float32(280)
+	if sel.rows {
+		width = 124
+	}
+	x = max(6, min(bounds.X+x, size.Width-width-6))
+	y = max(6, min(bounds.Y+y, size.Height-46))
 	themedOverlay(func() {
-		bar := ui.Row().Key("table-toolbar").Style(style.Position(style.Absolute), style.Left(bounds.X+x), style.Top(bounds.Y+y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
+		bar := ui.Row().Key("table-toolbar").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
 		e.popover(bar).Children(func() {
 			insert := func(at int) {
 				id, rows := sel.id, sel.rows
@@ -829,6 +830,16 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 			markButton(e.page, "table:after", afterIcon, after, false).OnClick(func() {
 				insert(sel.index + 1)
 			})
+			if !sel.rows {
+				for _, opt := range []struct {
+					align, label string
+					icon         *ui.SVG
+				}{
+					{"left", "左对齐", alignLeftIcon}, {"center", "居中对齐", alignCenterIcon}, {"right", "右对齐", alignRightIcon},
+				} {
+					markButton(e.page, "table:"+opt.align, opt.icon, opt.label, false).OnClick(func() { e.alignColumn(sel.id, sel.index, opt.align) })
+				}
+			}
 			if !sel.rows && e.Doc.CanSortTable(sel.id) {
 				// A column sorts the rows below the header by it.
 				for _, s := range []struct {
@@ -862,67 +873,6 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 	})
 }
 
-// cellToolbar floats over cells selected across: merge, split and their
-// background.
-func (e *Editor) cellToolbar(bounds ui.Rect, id string, r document.CellRange) {
-	d, _ := e.tableDecoration(id)
-	if len(d.cols) <= r.Col1+1 || len(d.rows) <= r.Row1+1 {
-		return
-	}
-	table, _, _, _ := e.Engine.CellAt(e.Engine.LeafAt(e.Selection().Range.Start).Block.ID)
-	if table == nil {
-		return
-	}
-	merged := false
-	for ri := r.Row0; ri <= r.Row1; ri++ {
-		for ci := r.Col0; ci <= r.Col1; ci++ {
-			if cols, rows := document.Span(table.Children[ri].Children[ci]); cols > 1 || rows > 1 {
-				merged = true
-			}
-		}
-	}
-	single := merged && func() bool {
-		cols, rows := document.Span(table.Children[r.Row0].Children[r.Col0])
-		return r.Row1-r.Row0+1 == rows && r.Col1-r.Col0+1 == cols
-	}()
-	x, y := d.cols[r.Col0], d.rows[r.Row0]-46
-	themedOverlay(func() {
-		bar := ui.Row().Key("cell-toolbar").Style(style.Position(style.Absolute), style.Left(bounds.X+x), style.Top(bounds.Y+y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
-		e.popover(bar).Children(func() {
-			if !single {
-				markButton(e.page, "cell:merge", iconMerge, i18n.T("合并单元格"), false).OnClick(func() {
-					e.Engine.MergeCells(id, r)
-					e.sync()
-					e.Focus()
-				})
-			}
-			if merged {
-				markButton(e.page, "cell:split", iconSplit, i18n.T("拆分单元格"), false).OnClick(func() {
-					e.Engine.Edit(func() {
-						for ri := r.Row0; ri <= r.Row1; ri++ {
-							for ci := r.Col0; ci <= r.Col1; ci++ {
-								if cell := table.Children[ri].Children[ci]; cell.ColSpan > 1 || cell.RowSpan > 1 {
-									e.Engine.SplitCell(cell.ID)
-								}
-							}
-						}
-					})
-					e.sync()
-					e.Focus()
-				})
-			}
-		})
-	})
-}
-
-// MergeSelectedCells merges the cells the selection runs across.
-func (e *Editor) MergeSelectedCells() {
-	if id, r, ok := e.cellRange(); ok {
-		e.Engine.MergeCells(id, r)
-		e.sync()
-	}
-}
-
 // SplitCaretCell splits the merged cell holding the caret.
 func (e *Editor) SplitCaretCell() {
 	if cell, ok := e.caretCell(); ok {
@@ -945,4 +895,25 @@ func (e *Editor) SortCaretColumn(descending bool) bool {
 	e.Engine.SortTable(table.ID, col, descending)
 	e.sync()
 	return true
+}
+
+// Markdown alignment belongs to a column, including its header.
+func (e *Editor) alignColumn(id string, col int, align string) {
+	table := e.blockByID(id)
+	if table == nil || table.Kind != "table" || e.ReadOnly {
+		return
+	}
+	for _, row := range table.Children {
+		if col < 0 || col >= len(row.Children) {
+			return
+		}
+	}
+	e.Engine.Edit(func() {
+		for _, row := range table.Children {
+			row.Children[col].Align = align
+		}
+	})
+	e.tableSel = tableSelection{}
+	e.sync()
+	e.Focus()
 }

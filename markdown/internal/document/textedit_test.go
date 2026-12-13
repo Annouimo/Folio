@@ -1,6 +1,7 @@
 package document
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -178,4 +179,25 @@ func TestSingleLeafIMECompositionAndFormatting(t *testing.T) {
 		t.Fatal("CommitLeaf unexpectedly swallowed start-of-block space prefix")
 	}
 	fast.RestoreLeaf(ls3)
+}
+
+func TestPoppedHistoryReleasesSnapshot(t *testing.T) {
+	e := textEngine("记")
+	e.SetKind("heading", 2)
+	undo := e.undo
+	e.Undo()
+	if !reflect.DeepEqual(undo[len(undo)-1], historyEntry{}) {
+		t.Fatal("retained undo snapshot")
+	}
+	redo := e.redo
+	e.Redo()
+	if !reflect.DeepEqual(redo[len(redo)-1], historyEntry{}) {
+		t.Fatal("retained redo snapshot")
+	}
+	for i := range 220 {
+		e.SetKind("heading", i%5+1)
+	}
+	if len(e.undo) != 200 {
+		t.Fatal(len(e.undo))
+	}
 }

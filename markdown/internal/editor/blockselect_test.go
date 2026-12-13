@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"github.com/Annouimo/Folio/markdown/internal/canvasinput"
 	"strings"
 	"testing"
 
@@ -86,17 +87,6 @@ func TestMarginDragSelectsBlocksAndHandleMovesThem(t *testing.T) {
 	tt.Frame()
 	e.SelectBlocks(e.Doc.Blocks[0].ID, e.Doc.Blocks[1].ID)
 	tt.Frame()
-	e.OpenBlockMenu(e.Doc.Blocks[0].ID, "")
-	tt.Frame()
-	if !tt.HasText("已选 2 个内容块") {
-		t.Fatal("the menu acts on the selection")
-	}
-	if err := tt.Click("无序列表"); err != nil {
-		t.Fatal(err)
-	}
-	if e.Doc.Blocks[0].Kind != "bullet" || e.Doc.Blocks[1].Kind != "bullet" {
-		t.Fatal("menu turn")
-	}
 	tt.Key(0, ui.KeyEscape)
 	if len(e.BlockSelection()) != 0 {
 		t.Fatal("escape clears the selection")
@@ -130,5 +120,37 @@ func TestBlockSelectionIsAnnounced(t *testing.T) {
 	got := strings.Join(tt.Announcements(), "|")
 	if !strings.Contains(got, "已选 1 个内容块") || !strings.Contains(got, "已选 2 个内容块") {
 		t.Fatal(got)
+	}
+}
+
+func TestGripClickAndCancelledDrag(t *testing.T) {
+	e, tt := newTester("一\n\n二\n\n三")
+	focus(e, tt)
+	h := e.handles[0]
+	bounds, _ := tt.Find("文档")
+	pt := ui.Point{X: bounds.X + h.rect.X + 10, Y: bounds.Y + h.rect.Y + 10}
+	end := ui.Point{X: pt.X, Y: bounds.Y + e.handles[2].top + 10}
+	rev := e.Revision()
+	tt.ClickAt(pt)
+	tt.Frame()
+	if _, ok := tt.Find("删除"); ok || e.dragID != "" {
+		t.Fatal("click activated grip")
+	}
+	tt.Press(pt, 0)
+	tt.MoveTo(end)
+	if !e.dragActive {
+		t.Fatal("drag never armed")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(end)
+	if e.Revision() != rev || e.dragID != "" {
+		t.Fatal("escape committed move")
+	}
+	tt.Press(pt, 0)
+	tt.MoveTo(end)
+	e.structuralPointer(canvasinput.Event{Kind: canvasinput.PointerUp, Canceled: true})
+	tt.Release(end)
+	if e.Revision() != rev || blockTexts(e) != "一,二,三" {
+		t.Fatal(blockTexts(e))
 	}
 }

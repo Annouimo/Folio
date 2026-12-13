@@ -187,47 +187,11 @@ func TestListNumPopoverMarkerClickSetRestartContinueAndUndo(t *testing.T) {
 	}
 }
 
-func TestListNumBlockMenuSubmenuAndReadOnly(t *testing.T) {
+func TestListNumReadOnly(t *testing.T) {
 	e, tt := newTester("1. One\n2. Two\n\nBreak\n\n1. Three")
 	focus(e, tt)
 
 	secondListID := e.Doc.Blocks[3].ID
-	e.OpenBlockMenu(secondListID, "")
-	tt.Frame()
-	if !tt.HasText("编号设置") {
-		t.Fatal("expected '编号设置' row in block menu for numbered item")
-	}
-	rowRect, ok := tt.Find("编号设置")
-	if !ok {
-		t.Fatal("missing '编号设置' row")
-	}
-	tt.MoveTo(ui.Point{X: rowRect.X + rowRect.W/2, Y: rowRect.Y + rowRect.H/2})
-	tt.Frame()
-	if e.menuSub != "listnum" {
-		t.Fatalf("menuSub = %q, want listnum", e.menuSub)
-	}
-	if !tt.HasText("继续之前的编号") || !tt.HasText("修改编号值…") {
-		t.Fatal("missing listnum submenu items")
-	}
-	if err := tt.Click("修改编号值…"); err != nil {
-		t.Fatalf("click 修改编号值…: %v", err)
-	}
-	tt.Frame()
-	if !e.listNumOpen || e.listNumID != secondListID {
-		t.Fatalf("clicking 修改编号值… did not open listNumPopover: open=%v id=%q", e.listNumOpen, e.listNumID)
-	}
-	// Focus was placed on input immediately.
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type("12")
-	tt.Frame()
-	if err := tt.Click("确定"); err != nil {
-		t.Fatalf("click 确定: %v", err)
-	}
-	tt.Frame()
-	if e.Doc.Blocks[3].Start != 12 {
-		t.Fatalf("Start = %d, want 12", e.Doc.Blocks[3].Start)
-	}
-
 	// ReadOnly blocks marker clicks and does not show popover.
 	e.ReadOnly = true
 	tt.Frame()

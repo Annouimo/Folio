@@ -142,20 +142,19 @@ func TestLeftMarginClickBlursAndDragSelectsBlocks(t *testing.T) {
 		t.Fatalf("handle-gutter empty click snapped caret to %d, want %d", e.Caret, mid)
 	}
 
-	// Clicking directly on the block grip handle (⋮⋮) still opens the block menu instead of blurring.
+	before := e.Revision()
 	hAlpha := e.handles[2]
 	tt.MoveTo(ui.Point{X: bounds.X + e.padding + 10, Y: alphaY})
 	tt.Frame()
 	tt.ClickAt(ui.Point{X: bounds.X + hAlpha.rect.X + hAlpha.rect.W/2, Y: bounds.Y + hAlpha.rect.Y + hAlpha.rect.H/2})
 	tt.Frame()
-	if !e.menuOpen || e.menuID != hAlpha.id {
-		t.Fatalf("clicking block grip handle should open block menu: menuOpen=%v menuID=%q", e.menuOpen, e.menuID)
+	if e.Revision() != before || e.dragID != "" {
+		t.Fatal("grip click changed document")
 	}
-	// Clicking left margin while block menu overlay is open dismisses menu and blurs.
 	tt.ClickAt(ui.Point{X: farLeftX, Y: alphaY})
 	tt.Frame()
-	if e.menuOpen || tt.Focused("文档") || e.Focused() {
-		t.Fatalf("left-margin click should dismiss block menu and blur: menuOpen=%v focused=%v", e.menuOpen, e.Focused())
+	if tt.Focused("文档") || e.Focused() {
+		t.Fatal("left margin did not blur")
 	}
 
 	// 4. Dragging past threshold in left margin from unfocused state selects blocks and focuses for keyboard actions.

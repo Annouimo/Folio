@@ -64,14 +64,13 @@ type markerLayoutKey struct {
 }
 
 type Editor struct {
-	markerLayouts               map[markerLayoutKey]*textlayout.TextLayout
-	resourceGeneration          uint64
-	mapUpdates                  map[*ui.FrameLoop]struct{}
-	slashMainPill, slashSubPill glassMenuPillState
-	contextOpen                 *ui.Signal[bool]
-	mount                       *editorMount
-	mounts                      map[*editorMount]bool
-	pointerWindow               ui.Point
+	markerLayouts      map[markerLayoutKey]*textlayout.TextLayout
+	resourceGeneration uint64
+	mapUpdates         map[*ui.FrameLoop]struct{}
+	contextOpen        *ui.Signal[bool]
+	mount              *editorMount
+	mounts             map[*editorMount]bool
+	pointerWindow      ui.Point
 
 	notePendingID   string
 	notePendingAt   time.Time
@@ -137,11 +136,7 @@ type Editor struct {
 	dropIndex                                      int
 	resizing                                       *columnHandle
 	resizeX                                        float32
-	menuOpen                                       bool
 	ctxMenuOpen                                    bool
-	menuID                                         string
-	menuSub                                        string
-	menuScroll                                     scrollPosition
 
 	tableSel tableSelection
 
@@ -155,28 +150,15 @@ type Editor struct {
 	// refusedAt is when typing last reached the locked page.
 	refusedAt   time.Time
 	tableDanger bool
-	attach      func()
 	// pasteImage takes a picture pasted from the clipboard; dropFiles takes
 	// files dragged in from another app or pasted, to go before the top-level
 	// block at the index (-1: at the caret). fileOver is where files dragged
 	// over the page would go, the y of the line showing it, or -1.
-	pasteImage func([]byte)
-	// contentEnd is the bottom of the last block; laidBlank whether the
-	// layout left room for the starter.
+	pasteImage     func([]byte)
 	contentEnd     float32
-	laidBlank      bool
 	dropFiles      func([]string, int)
 	fileOver       float32
 	fileDragInside bool
-	slashOpen      bool
-	slashQuery     string
-	slashIndex     int
-	slashSub       string
-	slashSubIndex  int
-	slashSubKey    bool
-	slashDismissed [2]string
-	slashReveal    bool
-	slashScroll    scrollPosition
 
 	linkOpen                  bool
 	linkURL                   string
@@ -496,25 +478,17 @@ func (e *Editor) paintLanguage(p *ui.Painter, r ui.Rect, d decoration, t *ui.The
 	p.Icon(iconChevron, ui.Rect{X: r.X + 6 + w, Y: r.Y + 4, W: 14, H: 14}, e.page.Placeholder)
 }
 
-// blockHandle is the grip beside a top-level block, with the add button
-// before it; top is where the block begins, where a dragged block drops.
 type blockSliceEnd struct {
 	rowEnd, decEnd, resEnd, foldEnd, outEnd int
 }
 
+// blockHandle is the drag-only grip beside a top-level block.
 type blockHandle struct {
 	id       string
 	index    int
 	rect     ui.Rect
 	top      float32
 	yApplied float64
-}
-
-// plus is the add button left of the grip, as Notion's.
-func (h blockHandle) plus() ui.Rect {
-	r := h.rect
-	r.X -= 26
-	return r
 }
 
 // foldButton is the triangle that folds a heading or list item.
@@ -553,12 +527,9 @@ type outlineItem struct {
 // pageTop is the room above the first block, as a page's top margin.
 const pageTop = 48
 
-// pageBottom is the room left below the last block, and starterRoom the
-// more a blank document leaves for the starter.
 const (
 	pageBottom       = 140
 	PageBottomMargin = pageBottom
-	starterRoom      = 120
 )
 
 // Keep exact, immutable inputs instead of JSON-encoding every paragraph on
@@ -597,6 +568,7 @@ const (
 )
 
 type Options struct {
+	BodyTransform func() (offsetX, opacity float32)
 
 	// OnDocumentChange wakes the host after a content or selection change.
 	OnDocumentChange func()
@@ -643,9 +615,6 @@ type Options struct {
 	UploadImageToHost  func(id string, inlineAt int, url string)
 	CanTrashImage      func(url string) bool
 	TrashImageFile     func(url string) bool
-	// Attach, when set, lets the slash menu insert images: the host picks
-	// them and inserts them at the caret.
-	Attach func()
 	// DropFiles, when set, makes the page take files dragged in from other
 	// apps and files pasted from the clipboard: at is the top-level block
 	// they go before, len(Doc.Blocks) for the end, or -1 for the caret.
@@ -837,10 +806,6 @@ func (e *Editor) ReplaceText(r *ui.TextInputRange, text string) {
 	}
 
 	e.reveal, e.vertical = true, false
-	leaf := e.Engine.LeafAt(e.Caret)
-	if e.isSlashDismissed(leaf.Block.ID) && (!strings.HasPrefix(leaf.Block.Text(), "/") || (text == "/" && leaf.Block.Text() == "/")) {
-		e.clearSlashDismissed(leaf.Block.ID)
-	}
 	if text != "" {
 		e.emitActivity(ActivityType)
 	}
@@ -903,7 +868,6 @@ func View(e *Editor, o Options) ui.Element {
 		e.noCodeAutoFormat = o.NoCodeAutoFormat
 		e.codeMaxHeight, e.imageMaxHeight = o.CodeMaxHeight, o.ImageMaxHeight
 		if e.ReadOnly {
-			o.Attach = nil
 			o.DropFiles = nil
 			o.PasteImage = nil
 			o.ReplaceImage = nil
@@ -916,7 +880,6 @@ func View(e *Editor, o Options) ui.Element {
 			o.TrashImageFile = nil
 		}
 		e.page = pageOf(o.Page, o.Theme)
-		e.attach = o.Attach
 		e.probeImage = o.ProbeImage
 		e.loadRawImage = o.LoadRawImage
 		e.dropFiles, e.pasteImage = o.DropFiles, o.PasteImage
@@ -956,6 +919,9 @@ func View(e *Editor, o Options) ui.Element {
 	var surface ui.Element
 	pane.Children(func() {
 		scroll := ui.ScrollView().Key("page-scroll").Style(s.Grow(1), s.MinHeight(0))
+		if transform := o.BodyTransform; transform != nil {
+			scroll.Style(s.X(func() float32 { x, _ := transform(); return x }), s.Opacity(func() float32 { _, alpha := transform(); return alpha }))
+		}
 		scroll.TrackScroll(e.Scroll.Track())
 		{
 			folioBars(c, scroll, e.Scroll.Track())
@@ -992,7 +958,7 @@ func View(e *Editor, o Options) ui.Element {
 					case blurHold:
 						if surface.Focused() {
 							// Hold focus on a 0x0 non-text sink for one frame so any
-							// dismissed overlay (selection bar, slash menu, etc.) prunes
+							// dismissed overlay prunes
 							// without restoreFocus snapping focus back to the surface.
 
 							sink.Hidden(false).Focus(ui.FocusOptions{PreventScroll: true})
@@ -1172,8 +1138,7 @@ func View(e *Editor, o Options) ui.Element {
 						scrollMaxY:   maxY,
 					}
 				}, func(in, prev layoutTrigger) {
-					_, _, hasCellRange := e.cellRange()
-					hasOpenOverlay := e.slashOpen || e.menuOpen || e.complete.open || e.tableSel.ok || hasCellRange
+					hasOpenOverlay := e.complete.open || e.tableSel.ok
 					pureScroll := hasPrev &&
 						in.rev == prev.rev &&
 						in.reduceMotion == prev.reduceMotion &&
@@ -1265,7 +1230,6 @@ func View(e *Editor, o Options) ui.Element {
 
 					e.pruneBlocks()
 					e.announceBlocks()
-					e.watchSlash()
 
 					e.watchComplete(c.Now(), o.EmojiSuggest)
 					if e.viewport > 0 {
@@ -1327,18 +1291,6 @@ func View(e *Editor, o Options) ui.Element {
 					layoutUpdate.Set(layoutUpdate.Peek() + 1)
 				})
 
-				type starterState struct {
-					visible, files   bool
-					top, left, width float32
-				}
-				ui.DynamicOn(func() starterState {
-					layoutUpdate.Get()
-					return starterState{!e.ReadOnly && e.Blank() && e.mark == nil && !e.slashOpen, e.dropFiles != nil, e.contentEnd, e.padding, e.bodyWidth()}
-				}, func(v starterState) {
-					if v.visible {
-						e.starter()
-					}
-				})
 				if o.Footer != nil {
 					footer := ui.Column().Key("page-footer").Style(s.Position(s.Absolute),
 						s.Left(func() float32 { layoutUpdate.Get(); return e.padding }),
@@ -1466,44 +1418,9 @@ func View(e *Editor, o Options) ui.Element {
 			e.codeLanguagePopover(surface)
 		}
 	})
-	type headerPopup struct {
-		icon, cover        string
-		pos                ui.Rect
-		coverHeight, right float32
-	}
-	ui.DynamicOn(func() headerPopup {
-		layoutUpdate.Get()
-		if e.ReadOnly {
-			return headerPopup{}
-		}
-		state := headerPopup{pos: surface.Bounds(), right: e.rightPadding}
-
-		return state
-	}, func(state headerPopup) {
-
-	})
-	type blockMenuState struct {
-		id, sub  string
-		selected int
-		bounds   ui.Rect
-		window   ui.Size
-		revision uint64
-	}
-	ui.DynamicOn(func() blockMenuState {
-		layoutUpdate.Get()
-		if e.ReadOnly || !e.menuOpen {
-			return blockMenuState{}
-		}
-		return blockMenuState{e.menuID, e.menuSub, len(e.blocks.ids), e.surfaceBounds(surface), c.Size().Get(), e.Revision()}
-	}, func(state blockMenuState) {
-		if state.id != "" {
-			e.blockMenu(surface)
-		}
-	})
 	ui.DynamicOn(func() uint64 {
 		rev := layoutUpdate.Get()
-		sel := e.Selection().Range
-		hasPopup := !e.ReadOnly && (e.slashOpen || e.complete.open || e.tableSel.ok || e.tableDanger || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
+		hasPopup := !e.ReadOnly && (e.complete.open || e.tableSel.ok || e.tableDanger)
 		if !hasPopup {
 			return 0
 		}
@@ -1513,7 +1430,7 @@ func View(e *Editor, o Options) ui.Element {
 			return
 		}
 		if !e.ReadOnly {
-			e.popups(surface)
+			e.tableToolbar(surface)
 
 			e.completeMenu(surface)
 
@@ -1523,13 +1440,8 @@ func View(e *Editor, o Options) ui.Element {
 	return pane
 }
 
-// footerTop is where the host's footer goes: below the last block, and
-// the starter when it shows.
 func (e *Editor) footerTop() float32 {
 	top := e.contentEnd + 40
-	if e.laidBlank {
-		top += starterRoom
-	}
 	return top
 }
 
@@ -1866,10 +1778,6 @@ func (e *Editor) layout(o Options) {
 	}
 	e.contentEnd = y
 	e.height = y + pageBottom
-	e.laidBlank = e.Blank()
-	if e.laidBlank {
-		e.height += starterRoom
-	}
 }
 
 // blockHandleY returns the vertical position of a top-level block's 24x24
@@ -2461,9 +2369,6 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, showCaret boo
 				r.layout.TextLayout.Draw(p, bounds.X+r.x+dx-scrollX, bounds.Y+r.y+dy-scrollY, textColor)
 				e.paintInline(p, bounds, r, t)
 
-				if !e.printing {
-					e.paintHint(p, bounds, r, t)
-				}
 				if e.mark != nil && e.mark.End >= r.leaf.Start && e.mark.Start <= r.leaf.End {
 					for _, rect := range r.layout.SelectionRects(ui.TextInputRange{Start: max(0, e.mark.Start-r.leaf.Start), End: min(r.leaf.End, e.mark.End) - r.leaf.Start}) {
 						p.Line(bounds.X+r.x+dx-scrollX+rect.X, bounds.Y+r.y+dy-scrollY+rect.Y+rect.H-2, bounds.X+r.x+dx-scrollX+rect.X+rect.W, bounds.Y+r.y+dy-scrollY+rect.Y+rect.H-2, 1, t.Accent)
@@ -2581,7 +2486,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, showCaret boo
 		if e.ReadOnly {
 			break
 		}
-		if h.id != e.hoverID && h.id != e.dragID && !(e.menuOpen && e.menuID == h.id) && !(len(e.blocks.ids) > 0 && e.blocks.ids[0] == h.id) {
+		if h.id != e.hoverID && h.id != e.dragID && !(len(e.blocks.ids) > 0 && e.blocks.ids[0] == h.id) {
 			continue
 		}
 		if h.rect.Y < e.Scroll.Y() || h.rect.Y > e.Scroll.Y()+e.viewport {
@@ -2590,26 +2495,17 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, showCaret boo
 		hdy := e.ownerVisualDY(h.id)
 		hr := offset(h.rect)
 		hr.Y += hdy
-		if h.id == e.dragID || (e.menuOpen && e.menuID == h.id) {
+		if h.id == e.dragID {
 			p.Fill(hr, t.Text.Alpha(.06), 6)
 		}
 		p.Icon(iconGrip, ui.Rect{X: hr.X + 4, Y: hr.Y + 4, W: 16, H: 16}, t.TextMuted.Alpha(.7))
-		if e.dragID == "" {
-			pr := offset(h.plus())
-			pr.Y += hdy
-			p.Icon(iconPlus, ui.Rect{X: pr.X + 4, Y: pr.Y + 4, W: 16, H: 16}, t.TextMuted.Alpha(.7))
-		}
 	}
-	if e.dragID != "" && !plan.active && e.dropIndex >= 0 && e.dropIndex < len(e.handles) {
+	if e.dragActive && !plan.active && e.dropIndex >= 0 && e.dropIndex < len(e.handles) {
 		y := bounds.Y + e.indexedHandle(e.dropIndex).top - 4
 		p.Fill(ui.Rect{X: bounds.X + e.padding, Y: y - 1, W: e.bodyWidth(), H: 2}, t.Accent, 1)
 	}
 	if e.fileOver >= 0 {
 		e.paintFileDropPreview(p, bounds, t)
-	}
-	if len(e.Doc.Blocks) == 1 && e.Doc.Blocks[0].Kind == "paragraph" && e.Len() == 0 && !e.focused {
-		// The starter below says the rest.
-
 	}
 	inlineCaretDoc, hasInlineCaret := e.paintInlineMathPopover(p, bounds, t)
 	caretMoving := false
@@ -2784,42 +2680,6 @@ func (e *Editor) isTableCellSelected(d decoration, hasCellSel bool, rangeTableID
 		}
 	}
 	return false
-}
-
-// paintHint shows what an empty block is for, as Notion does: the type
-// of an empty heading, and on the empty line being written, the slash menu.
-func (e *Editor) paintHint(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme) {
-	if e.ReadOnly {
-		return
-	}
-	b := r.leaf.Block
-	if r.leaf.Start != r.leaf.End || e.mark != nil || r.emptyColumn {
-		return
-	}
-	hint := ""
-	size := float32(16)
-	switch {
-	case b.Kind == "heading":
-		size = []float32{26, 22, 20, 18, 16, 16}[max(1, min(6, b.Level))-1]
-		if e.isPageTitle(b) {
-			size, hint = 34, i18n.T("请输入标题")
-		} else {
-			hint = blockLabel(b)
-		}
-	case e.focused && e.Caret == r.leaf.Start && (b.Kind == "paragraph" || b.Kind == "bullet" || b.Kind == "numbered" || b.Kind == "task"):
-		hint = i18n.T("输入「/」插入内容")
-	}
-	if hint == "" {
-		return
-	}
-	line := r.layout.Caret(0)
-	span := ui.Span{Text: hint, Style: s.Of(s.FontSize(size*e.zoomFactor()), s.TextColor(e.page.Placeholder))}
-	if b.Kind == "heading" {
-		span.Style = s.Of(span.Style, s.FontWeight(s.Weight(e.page.HeadingFontWeight())))
-	}
-	_, h := measureSpan(p, span)
-	dx, dy := e.visualOffset(r)
-	p.RichText(bounds.X+r.x+dx, bounds.Y+r.y+dy+line.Y+(max(line.H, h)-h)/2, 0, span)
 }
 
 func (e *Editor) markerLayout(label string, font textlayout.Font) *textlayout.TextLayout {
@@ -3020,27 +2880,6 @@ func (e *Editor) paintGutterLineNumbers(p *ui.Painter, bounds ui.Rect, d decorat
 	drawNums()
 }
 
-// insertAfter opens the block menu's insertion picker in a paragraph below id.
-func (e *Editor) insertAfter(id string) {
-	end := -1
-	for _, leaf := range e.Doc.Leaves() {
-		if leaf.Block.ID == id || leaf.Owner == id {
-			end = leaf.End
-		}
-	}
-	if end < 0 {
-		return
-	}
-	e.UnmarkText()
-	e.SetSelection(end, end)
-	e.Engine.Insert(document.NewBlock("paragraph", "/"))
-	_, caret := e.Engine.Positions()
-	e.SetSelection(caret+1, caret+1)
-	e.slashDismissed = [2]string{}
-	e.RequestFocus, e.reveal = true, true
-	e.sync()
-}
-
 func (e *Editor) linkAt(at int) string {
 	if span, ok := e.linkSpanAt(at); ok {
 		return span.url
@@ -3132,12 +2971,6 @@ func (e *Editor) structuralPointer(ev canvasinput.Event) bool {
 		hs, he := e.visibleHandleRange(ev.Y-64, ev.Y+64)
 		for hi := hs; hi < he; hi++ {
 			h := *e.indexedHandle(hi)
-			if p := h.plus(); p.Contains(ui.Point{X: ev.X, Y: ev.Y}) {
-				if h.index >= 0 && h.index < len(e.Doc.Blocks) && e.Doc.Blocks[h.index].ID == h.id {
-					e.insertEmptyParagraphAt(h.index + 1)
-				}
-				return true
-			}
 			if ev.X >= h.rect.X && ev.X <= h.rect.X+h.rect.W && ev.Y >= h.rect.Y && ev.Y <= h.rect.Y+h.rect.H {
 				if !e.blockSelected(h.id) {
 					e.clearBlocks()
@@ -3193,10 +3026,7 @@ func (e *Editor) structuralPointer(ev canvasinput.Event) bool {
 				}
 			}
 			switch {
-			case !e.dragActive && old == e.dropIndex:
-				e.menuOpen, e.menuID, e.menuSub = true, e.dragID, ""
-
-				e.menuScroll = scrollPosition{}
+			case ev.Canceled || !e.dragActive: // A click or canceled drag has no action.
 			case old == e.dropIndex:
 				e.commitBlockDragMotion()
 			case len(e.blocks.ids) > 1 && e.blockSelected(e.dragID):
@@ -3311,11 +3141,8 @@ func (e *Editor) blur() {
 	e.inlineScroll = inlineSourceScroll{}
 	e.sourcePreview = sourcePreview{}
 	e.mathEditing, e.mermaidEditing = "", ""
-	e.slashOpen = false
-	e.resetSlashSub()
 
 	e.complete.open = false
-	e.menuOpen, e.menuID, e.menuSub = false, "", ""
 	if e.contextOpen != nil {
 		e.contextOpen.Set(false)
 	}

@@ -540,3 +540,208 @@ func TestSelectionKeepsPendingSaveDeadline(t *testing.T) {
 		t.Fatal("edit did not reschedule save")
 	}
 }
+
+func TestWritingTurn(t *testing.T) {
+	a := demo(true)
+	a.Manual = true
+	a.dispatch = func(func()) {}
+	other := demo(false)
+	a.Spaces = append(a.Spaces, other.space())
+	a.previews[other.space()] = other.entries
+	tt := u.NewTester(a.View, 1180, 800)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(time.Second)
+	old := a.doc()
+	tt.Type("旧")
+	before := old.Editor.Text()
+	save := func(name string) {
+		if dir := os.Getenv("FOLIO_SHOTS"); dir != "" {
+			f, err := os.Create(filepath.Join(dir, "turn-"+name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err = png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	pt := u.Point{X: 100, Y: 300}
+	tt.Scroll(pt, 170, 0)
+	if a.bodyShift.Peek() != 0 || a.doc() != old {
+		t.Fatal("preview moved text")
+	}
+	save("preview")
+	var out, in bool
+	for range 24 {
+		tt.Advance(0)
+		x := a.bodyShift.Peek()
+		if x < 0 && !out {
+			out = true
+			save("out")
+			if a.doc() != old {
+				t.Fatal("early swap")
+			}
+		}
+		if x > 0 && !in {
+			in = true
+			save("in")
+			if a.doc() == old {
+				t.Fatal("stale editor")
+			}
+		}
+	}
+	if !in || !out || a.pager.turn != nil || a.bodyShift.Peek() != 0 {
+		t.Fatal(in, out, a.Active, a.pager.turn)
+	}
+	save("done")
+	tt.Type("新")
+	if old.Editor.Text() != before || !strings.Contains(a.doc().Editor.Text(), "新") {
+		t.Fatal("wrong input target")
+	}
+	tt.Scroll(pt, -170, 0)
+	tt.Advance(100 * time.Millisecond)
+	tt.Scroll(pt, 170, 0)
+	tt.Advance(time.Second)
+	if a.Active != 1 || a.pager.turn != nil || a.bodyShift.Peek() != 0 {
+		t.Fatal("interruption", a.Active)
+	}
+	tt.SetReduceMotion(true)
+	tt.Scroll(pt, -170, 0)
+	tt.Advance(time.Second)
+	if a.doc() != old || a.pager.turn != nil || a.bodyShift.Peek() != 0 || !old.Dirty() {
+		t.Fatal("restoration")
+	}
+	tt.Compose("zhong", 5)
+	tt.Scroll(pt, 170, 0)
+	tt.Advance(time.Second)
+	if a.doc() != old || !old.Editor.Composing() {
+		t.Fatal("switched during composition")
+	}
+}
+func TestColdTurnAndShortcut(t *testing.T) {
+	a := demo(true)
+	a.Manual = true
+	now := time.Now()
+	a.space().Path = now.Format("2006/01/2006-01-02.md")
+	a.doc().Path = a.space().Path
+	other := demo(false).space()
+	other.Current = nil
+	other.Root = t.TempDir()
+	other.Path = "new.md"
+	if err := os.WriteFile(filepath.Join(other.Root, other.Path), []byte("新文"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.Spaces = append(a.Spaces, other)
+	q := make(chan func(), 32)
+	a.dispatch = func(fn func()) { q <- fn }
+	tt := u.NewTester(a.View, 1180, 800)
+	defer tt.Close()
+	tt.Frame()
+	old := a.doc()
+	swipe := func() {
+		tt.Scroll(u.Point{X: 78, Y: 230}, 170, 0)
+		tt.Advance(time.Second)
+		if a.doc() != old || a.bodyShift.Peek() != 0 || a.pager.turn == nil {
+			t.Fatal("old text missing during open")
+		}
+	}
+	receive := func() {
+		select {
+		case fn := <-q:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("open timeout")
+		}
+	}
+	swipe()
+	tt.Key(u.Cmd, u.KeyJ)
+	receive()
+	tt.Advance(time.Second)
+	if a.doc() != old || a.pager.turn != nil {
+		t.Fatal("late result replaced today")
+	}
+	swipe()
+	for other.Current == nil {
+		receive()
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	if a.doc() != other.Current || a.doc().Editor.Text() != "新文" || a.pager.turn != nil {
+		t.Fatal("cold switch", a.Active, a.pager.turn)
+	}
+}
+
+func TestSaveAfterPauseAndDuringWrite(t *testing.T) {
+	a := demo(false)
+	root := t.TempDir()
+	d, err := workspace.Open(root, "test.md", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.space().Current = d
+	a.space().Root = root
+	q := make(chan func(), 16)
+	a.dispatch = func(fn func()) { q <- fn }
+	next := func() {
+		select {
+		case fn := <-q:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("save timeout")
+		}
+	}
+	d.Editor.Insert("第一")
+	a.change(d)
+	select {
+	case <-q:
+		t.Fatal("saved before pause")
+	case <-time.After(300 * time.Millisecond):
+	}
+	next()
+	if !d.Writing {
+		t.Fatal("save did not start")
+	}
+	d.Editor.Insert("第二")
+	d.First = time.Now().Add(-4 * time.Second)
+	a.change(d)
+	for d.Dirty() || d.Writing {
+		next()
+		if d.Failure != nil {
+			t.Fatal(d.Failure)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(root, "test.md"))
+	if err != nil || strings.TrimSpace(string(data)) != "第一第二" {
+		t.Fatalf("%q %v", data, err)
+	}
+}
+
+func TestInsertTableFromMore(t *testing.T) {
+	a := demo(true)
+	a.Manual = true
+	tt := u.NewTester(a.View, 1180, 800)
+	defer tt.Close()
+	tt.Frame()
+	d := a.doc()
+	before := d.Editor.Text()
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click("插入表格"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Type("列名")
+	out, err := d.Editor.Snapshot()()
+	if err != nil || !strings.Contains(out, "| --- |") || !strings.Contains(out, "列名") {
+		t.Fatal(err, out)
+	}
+	d.Editor.Undo()
+	d.Editor.Undo()
+	if d.Editor.Text() != before {
+		t.Fatal("table undo")
+	}
+}

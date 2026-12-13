@@ -81,14 +81,14 @@ func TestGraphemeDeletion(t *testing.T) {
 		}
 	}
 }
-func TestSlashInsertionAndSingleUndo(t *testing.T) {
+func TestSlashIsPlainText(t *testing.T) {
 	e, tt := newTester("")
 	focus(e, tt)
 	tt.Type("/table")
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
-	if len(e.Doc.Blocks) != 1 || e.Doc.Blocks[0].Kind != "table" {
-		t.Fatal("slash did not insert table")
+	if len(e.Doc.Blocks) != 2 || e.Doc.Blocks[0].Text() != "/table" {
+		t.Fatal(e.Text())
 	}
 	tt.Key(ui.Cmd, ui.KeyZ)
 	if e.Text() != "/table" {
@@ -281,22 +281,6 @@ func TestNumberedListsCountByIndent(t *testing.T) {
 	}
 }
 
-func TestAddButtonInsertsAnUndoableEmptyParagraph(t *testing.T) {
-	e, tt := newTester("First\n\nSecond")
-	bounds, _ := tt.Find("文档")
-	p := e.handles[0].plus()
-	tt.MoveTo(ui.Point{X: bounds.X + p.X + 10, Y: bounds.Y + p.Y + 10})
-	tt.ClickAt(ui.Point{X: bounds.X + p.X + 10, Y: bounds.Y + p.Y + 10})
-	tt.Frame()
-	if len(e.Doc.Blocks) != 3 || e.Doc.Blocks[1].Text() != "" || e.slashOpen {
-		t.Fatal("add button", e.Text(), e.slashOpen)
-	}
-	tt.Key(ui.Cmd, ui.KeyZ)
-	if len(e.Doc.Blocks) != 2 || e.Text() != "First\nSecond" {
-		t.Fatal("add undo", e.Text())
-	}
-}
-
 func outlineDoc() *Editor {
 	var md strings.Builder
 	md.WriteString("# Title\n\n")
@@ -455,15 +439,16 @@ func TestCountWords(t *testing.T) {
 	}
 }
 
-func TestSelectionBarFormatsSelection(t *testing.T) {
+func TestFormattingShortcutWithoutBar(t *testing.T) {
 	e, tt := newTester("Intro\n\nhello world")
 	focus(e, tt)
 	leaf := e.Doc.Leaves()[1]
 	e.SetSelection(leaf.Start, leaf.Start+5)
 	tt.Frame()
-	if err := tt.Click("加粗"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.AccessNamed("加粗"); ok {
+		t.Fatal("floating bar")
 	}
+	tt.Key(ui.Cmd, ui.KeyB)
 	if run := e.Doc.Blocks[1].Runs[0]; run.Text != "hello" || !run.Style.Bold {
 		t.Fatal("selection bar bold", e.Doc.Blocks[1].Runs)
 	}
@@ -594,93 +579,6 @@ func TestListNumbersByDepth(t *testing.T) {
 		if got := listNumber(c.n, c.indent); got != c.want {
 			t.Fatalf("listNumber(%d, %d) = %q, want %q", c.n, c.indent, got, c.want)
 		}
-	}
-}
-
-func TestSlashMenuGridAndSearch(t *testing.T) {
-	e, tt := newTester("Intro")
-	focus(e, tt)
-	e.SetSelection(5, 5)
-	tt.Key(0, ui.KeyEnter)
-	tt.Type("/")
-	if !e.slashOpen {
-		t.Fatal("slash menu did not open")
-	}
-	entries := e.slashEntries()
-	if !entries[0].grid || entries[0].item.name != "一级标题" {
-		t.Fatal("grid first", entries[0].item.name)
-	}
-	if err := tt.Click("二级标题"); err != nil {
-		t.Fatal(err)
-	}
-	if b := e.Doc.Blocks[1]; b.Kind != "heading" || b.Level != 2 || b.Text() != "" {
-		t.Fatal("grid cell", b.Kind, b.Level, b.Text())
-	}
-	tt.Type("Plan")
-	tt.Key(0, ui.KeyEnter)
-	tt.Type("/zzz")
-	if len(e.slashEntries()) != 0 || !tt.HasText("未能找到相关结果") {
-		t.Fatal("empty result")
-	}
-	for range 3 {
-		tt.Key(0, ui.KeyBackspace)
-	}
-	tt.Type("bg")
-	if got := e.slashEntries(); len(got) == 0 || got[0].item.name != "表格" || got[0].grid {
-		t.Fatal("search ranking", got)
-	}
-	tt.Key(0, ui.KeyEnter)
-	if e.Doc.Blocks[2].Kind != "table" {
-		t.Fatal("enter did not insert the table", e.Doc.Blocks[2].Kind)
-	}
-}
-
-func TestBlockMenuTurnsIndentsAndDeletes(t *testing.T) {
-	e, tt := newTester("First\n\n- Second")
-	focus(e, tt)
-	first := e.Doc.Blocks[0].ID
-	e.OpenBlockMenu(first, "")
-	tt.Frame()
-	if err := tt.Click("一级标题"); err != nil {
-		t.Fatal(err)
-	}
-	if b := e.Doc.Blocks[0]; b.Kind != "heading" || b.Level != 1 || e.menuOpen {
-		t.Fatal("turn into", b.Kind, b.Level, e.menuOpen)
-	}
-	e.OpenBlockMenu(e.Doc.Blocks[1].ID, "")
-	tt.Frame()
-	r, ok := tt.Find("列表缩进")
-	if !ok {
-		t.Fatal("indent row missing")
-	}
-	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-	tt.Frame()
-	if e.menuSub != "indent" {
-		t.Fatal("side panel did not open", e.menuSub)
-	}
-	if err := tt.Click("增加缩进"); err != nil {
-		t.Fatal(err)
-	}
-	if e.Doc.Blocks[1].Indent != 1 || e.menuOpen {
-		t.Fatal("indent", e.Doc.Blocks[1].Indent)
-	}
-	e.OpenBlockMenu(e.Doc.Blocks[1].ID, "")
-	tt.Frame()
-	if err := tt.Click("删除"); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.Doc.Blocks) != 1 {
-		t.Fatal("delete", e.Text())
-	}
-	e.OpenBlockMenu(e.Doc.Blocks[0].ID, "")
-	tt.Frame()
-	tt.Key(0, ui.KeyEscape)
-	if e.menuOpen {
-		t.Fatal("escape did not close the menu")
-	}
-	tt.Key(ui.Cmd, ui.KeyZ)
-	if len(e.Doc.Blocks) != 2 {
-		t.Fatal("undo delete", e.Text())
 	}
 }
 
@@ -949,312 +847,6 @@ func TestClickingDocumentEndAddsAnUndoableParagraph(t *testing.T) {
 	tt.ClickAt(ui.Point{X: x, Y: y})
 	if _, ok := e.endParagraphRect(); ok || len(e.Doc.Blocks) != 2 {
 		t.Fatal("a read-only page offers an insertion target")
-	}
-}
-
-func TestBlockMenuFitsShortViewport(t *testing.T) {
-	var paras []string
-	for i := 1; i <= 24; i++ {
-		paras = append(paras, fmt.Sprintf("Paragraph %d with enough text to scroll.", i))
-	}
-	e := New(strings.Join(paras, "\n\n"))
-
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-
-		w := c.Size().Get().Width
-		View(e, Options{
-			Width: w,
-			Theme: c.Theme(),
-		})
-	}, 900, 650)
-	tt.Frame()
-	focus(e, tt)
-
-	assertWithin := func(label string, minH, w, h float32) ui.Rect {
-		t.Helper()
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("missing %q", label)
-		}
-		if r.W <= 0 || r.H < minH || r.X < 0 || r.Y < 0 || r.X+r.W > w || r.Y+r.H > h {
-			t.Fatalf("%q rect %+v overflows or clips in viewport %gx%g (want H>=%g)", label, r, w, h, minH)
-		}
-		return r
-	}
-
-	// Single-frame scroll putting the last block near the bottom edge of a 640x620 viewport:
-	// menu flips above immediately without 1-frame lag, and every item including bookmark and
-	// add-below stays completely visible without clipping or inner scrolling.
-	tt.Resize(640, 620)
-	tt.Frame()
-	lastBlock := e.Doc.Blocks[len(e.Doc.Blocks)-1]
-	lastID := lastBlock.ID
-	lastEnd := e.Len()
-	lastCaret, _, ok := e.BoundsForRange(ui.TextInputRange{Start: lastEnd, End: lastEnd})
-	if !ok {
-		t.Fatal("missing bounds for last block")
-	}
-	e.Scroll.SetY(max(0, lastCaret.Y-(620-44)))
-	beforeCount := len(e.Doc.Blocks)
-	e.OpenBlockMenu(lastID, "")
-	tt.Frame()
-	for _, label := range []string{"一级标题", "剪切", "复制", "创建副本", "删除", "上移", "下移", "在下方添加"} {
-		minH := float32(32)
-		if label == "一级标题" {
-			minH = 24
-		}
-		assertWithin(label, minH*0.95, 640, 620)
-	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	for _, label := range []string{"一级标题", "剪切", "复制", "创建副本", "删除", "上移", "下移", "在下方添加"} {
-		minH := float32(32)
-		if label == "一级标题" {
-			minH = 24
-		}
-		assertWithin(label, minH, 640, 620)
-	}
-	if err := tt.Click("创建副本"); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.Doc.Blocks) != beforeCount+1 || e.menuOpen {
-		t.Fatalf("duplicate from flipped menu failed: len=%d menuOpen=%v", len(e.Doc.Blocks), e.menuOpen)
-	}
-
-	// Scrolled all the way to the bottom (pageBottom leaves ~434px above):
-	// menu still flips above immediately on a single frame without overlapping the handle,
-	// and inner scroll reaches the bottom item.
-	e.Scroll.SetY(1e6)
-	lastID = e.Doc.Blocks[len(e.Doc.Blocks)-1].ID
-	e.OpenBlockMenu(lastID, "")
-	tt.Frame()
-	assertWithin("一级标题", 24*0.95, 640, 620)
-	tt.Advance(150 * time.Millisecond)
-	e.menuScroll.SetY(1e6)
-	tt.Frame()
-	assertWithin("在下方添加", 32, 640, 620)
-	tt.Key(0, ui.KeyEscape)
-
-	// Open with the indent side submenu at the bottom of a narrow and short viewport,
-	// and verify every submenu item including 减少缩进 is reachable and clickable.
-	tt.MoveTo(ui.Point{X: 0, Y: 0})
-	tt.Resize(500, 620)
-	tt.Frame()
-	e.Scroll.SetY(1e6)
-	lastID = e.Doc.Blocks[len(e.Doc.Blocks)-1].ID
-	e.Engine.FocusBlock(lastID)
-	e.Engine.SetKind("bullet", 0)
-	e.Engine.Indent(1)
-	e.sync()
-	e.OpenBlockMenu(lastID, "indent")
-	tt.Frame()
-	for _, label := range []string{"增加缩进", "减少缩进"} {
-		assertWithin(label, 32*0.95, 500, 620)
-	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	for _, label := range []string{"增加缩进", "减少缩进"} {
-		assertWithin(label, 32, 500, 620)
-	}
-	if err := tt.Click("减少缩进"); err != nil {
-		t.Fatal(err)
-	}
-	if e.Doc.Blocks[len(e.Doc.Blocks)-1].Indent != 0 || e.menuOpen {
-		t.Fatalf("outdent from side menu failed: indent=%d menuOpen=%v", e.Doc.Blocks[len(e.Doc.Blocks)-1].Indent, e.menuOpen)
-	}
-
-	// Medium-height viewport (720px) with the handle near the vertical middle:
-	// neither side fits the full 446px menu, so the menu stays strictly on the
-	// larger side without overlapping the handle, and scrolls internally.
-	tt.Resize(640, 720)
-	tt.Frame()
-	midHandle := e.handles[len(e.handles)/2]
-	e.Scroll.SetY(midHandle.rect.Y - 350)
-	tt.Frame()
-	bounds, _ := tt.Find("文档")
-	handleWin := ui.Rect{
-		X: bounds.X + midHandle.rect.X,
-		Y: bounds.Y + midHandle.rect.Y,
-		W: midHandle.rect.W,
-		H: midHandle.rect.H,
-	}
-	e.OpenBlockMenu(midHandle.id, "")
-	tt.Frame()
-	topCell := assertWithin("一级标题", 24*0.95, 640, 720)
-	if !(topCell.Y+topCell.H <= handleWin.Y || topCell.Y >= handleWin.Y+handleWin.H) {
-		t.Fatalf("menu overlaps handle rect %+v: top cell at %+v", handleWin, topCell)
-	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	topCell = assertWithin("一级标题", 24, 640, 720)
-	if !(topCell.Y+topCell.H <= handleWin.Y || topCell.Y >= handleWin.Y+handleWin.H) {
-		t.Fatalf("settled menu overlaps handle rect %+v: top cell at %+v", handleWin, topCell)
-	}
-	e.menuScroll.SetY(1e6)
-	tt.Frame()
-	addRow := assertWithin("在下方添加", 32, 640, 720)
-	if !(addRow.Y+addRow.H <= handleWin.Y || addRow.Y >= handleWin.Y+handleWin.H) {
-		t.Fatalf("scrolled menu overlaps handle rect %+v: bottom row at %+v", handleWin, addRow)
-	}
-	if err := tt.Click("在下方添加"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !e.slashOpen {
-		t.Fatal("expected slash menu after clicking 在下方添加 in medium viewport")
-	}
-	tt.Key(0, ui.KeyEscape)
-
-	// Ultra-short viewport shorter than the menu itself: scrolling reaches bottom items.
-	tt.Resize(640, 300)
-	tt.Frame()
-	e.Scroll.SetY(1e6)
-	lastID = e.Doc.Blocks[len(e.Doc.Blocks)-1].ID
-	e.OpenBlockMenu(lastID, "")
-	tt.Frame()
-	tt.Advance(150 * time.Millisecond)
-	e.menuScroll.SetY(1e6)
-	tt.Frame()
-	assertWithin("在下方添加", 32, 640, 300)
-	if err := tt.Click("在下方添加"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(150 * time.Millisecond)
-	if !e.slashOpen {
-		t.Fatal("expected slash menu after clicking 在下方添加")
-	}
-	assertWithin("一级标题", 24, 640, 300)
-	tt.Key(0, ui.KeyEscape)
-
-	// Multi-block selection menu at the bottom of a short viewport.
-	tt.Resize(640, 620)
-	tt.Frame()
-	e.Scroll.SetY(1e6)
-	n := len(e.Doc.Blocks)
-	e.SelectBlocks(e.Doc.Blocks[n-2].ID, e.Doc.Blocks[n-1].ID)
-	e.OpenBlockMenu(e.Doc.Blocks[n-2].ID, "")
-	tt.Frame()
-	assertWithin("下移", 32*0.95, 640, 620)
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	assertWithin("下移", 32, 640, 620)
-	if err := tt.Click("下移"); err != nil {
-		t.Fatal(err)
-	}
-	if e.menuOpen {
-		t.Fatal("expected multi-block menu to close after clicking 下移")
-	}
-}
-
-func TestLeftPlusHandleNeverClipped(t *testing.T) {
-	md := "# Foldable Heading\n\nParagraph text\n\n- Parent item\n  - Nested child item\n\n" +
-		"| Column One Extended Header | Column Two Extended Header | Column Three Extended Header | Column Four Extended Header |\n" +
-		"| --- | --- | --- | --- |\n" +
-		"| alpha-wide-cell-value | beta-wide-cell-value | gamma-wide-cell-value | delta-wide-cell-value |\n"
-
-	cases := []struct {
-		name    string
-		width   int
-		opts    Options
-		wantMin float32
-	}{
-		{name: "narrow-420", width: 420, wantMin: 4},
-		{name: "narrow-560", width: 560, wantMin: 4},
-		{name: "narrow-640", width: 640, wantMin: 4},
-		{name: "narrow-760", width: 760, wantMin: 4},
-		{name: "wide-column-960", width: 960, opts: Options{Column: 1040}, wantMin: 4},
-		{name: "full-width-1500", width: 1500, opts: Options{FullWidth: true}, wantMin: 4},
-		{name: "full-width-outline-1500", width: 1500, opts: Options{FullWidth: true, Outline: true}, wantMin: 4},
-		{name: "outline-open-1100", width: 1100, opts: Options{Outline: true}, wantMin: 4},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			e := New(md)
-			tt := ui.NewTester(func() {
-				c := ui.Current()
-
-				w := c.Size().Get().Width
-				o := tc.opts
-				o.Width = w
-				o.Theme = c.Theme()
-				View(e, o)
-			}, float32(tc.width), 700)
-			tt.Frame()
-			if len(e.handles) < 4 {
-				t.Fatalf("expected >=4 handles, got %d", len(e.handles))
-			}
-			for _, h := range e.handles {
-				p := h.plus()
-				kind := e.Doc.Blocks[h.index].Kind
-				if p.X < tc.wantMin {
-					t.Fatalf("%s block %q clipped left edge: plus=%+v padding=%v", tc.name, kind, p, e.padding)
-				}
-				if p.X+p.W > h.rect.X {
-					t.Fatalf("%s block %q plus overlaps grip: plus=%+v grip=%+v", tc.name, kind, p, h.rect)
-				}
-			}
-		})
-	}
-}
-
-func TestLeftPlusClickOnFoldableHeadingAndTable(t *testing.T) {
-	md := "# Foldable Heading\n\nBody paragraph\n\n" +
-		"| Column Alpha Long Header | Column Beta Long Header | Column Gamma Long Header | Column Delta Long Header |\n" +
-		"| --- | --- | --- | --- |\n" +
-		"| one-long-cell | two-long-cell | three-long-cell | four-long-cell |\n"
-
-	for _, width := range []int{560, 1200} {
-		for _, kind := range []string{"heading", "table"} {
-			t.Run(fmt.Sprintf("%d-%s", width, kind), func(t *testing.T) {
-				e := New(md)
-				tt := ui.NewTester(func() {
-					c := ui.Current()
-
-					w := c.Size().Get().Width
-					View(e, Options{Width: w, Theme: c.Theme()})
-				}, float32(width), 700)
-				tt.Frame()
-				before := len(e.Doc.Blocks)
-				var target blockHandle
-				found := false
-				for _, h := range e.handles {
-					if e.Doc.Blocks[h.index].Kind == kind {
-						target = h
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Fatalf("missing %s handle", kind)
-				}
-				bounds, ok := tt.Find("文档")
-				if !ok {
-					t.Fatal("missing editor bounds")
-				}
-				p := target.plus()
-				cx, cy := bounds.X+p.X+p.W/2, bounds.Y+p.Y+p.H/2
-				tt.MoveTo(ui.Point{X: cx, Y: cy})
-				tt.ClickAt(ui.Point{X: cx, Y: cy})
-				tt.Frame()
-				if len(e.BlockSelection()) != 0 {
-					t.Fatalf("plus click at %+v hijacked by block selection: %v", p, e.BlockSelection())
-				}
-				if len(e.Doc.Blocks) != before+1 || e.slashOpen {
-					t.Fatalf("plus click on %s should insert without opening a menu: blocks %d->%d slashOpen=%v", kind, before, len(e.Doc.Blocks), e.slashOpen)
-				}
-				paragraph := e.Doc.Blocks[target.index+1]
-				if paragraph.Kind != "paragraph" || paragraph.Text() != "" || e.LeafAt(e.Caret).Block.ID != paragraph.ID {
-					t.Fatalf("plus click did not focus an empty paragraph directly below %s", kind)
-				}
-				tt.Type("/")
-				tt.Frame()
-				if !e.slashOpen || paragraph.Text() != "/" {
-					t.Fatal("typing / in the new paragraph did not open the insertion menu")
-				}
-			})
-		}
 	}
 }
 
@@ -1616,5 +1208,20 @@ func TestTypewriterOutlineFocusAndInput(t *testing.T) {
 		if got := e.LeafAt(e.Caret).Block.Text(); got != "新"+middle || math.Abs(float64(y-e.Scroll.Y())) > 2 {
 			t.Fatal(got, y, e.Scroll.Y())
 		}
+	}
+}
+
+func TestEmptyWritingSurfaceAndLiteralSlash(t *testing.T) {
+	e, tt := newTester("")
+	focus(e, tt)
+	for _, label := range []string{"输入「/」插入内容", "请输入标题", "表格", "任务列表"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("unexpected prompt %s", label)
+		}
+	}
+	tt.Type("/table")
+	tt.Key(0, ui.KeyTab)
+	if e.Doc.Blocks[0].Kind != "paragraph" || !strings.HasPrefix(e.Text(), "/table") {
+		t.Fatal(e.Text())
 	}
 }

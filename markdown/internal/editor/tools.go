@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 
-	"strings"
 	"unicode"
 
 	"github.com/Annouimo/Folio/markdown/internal/document"
@@ -12,59 +11,6 @@ import (
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-func (e *Editor) insertItem(item insertion) { e.insertItemAfter(nil, item) }
-
-// insertItemAfter runs prepare, then inserts item at the caret, as one step
-// of the history.
-func (e *Editor) insertItemAfter(prepare func(), item insertion) {
-	e.UnmarkText()
-	e.Engine.Edit(func() {
-		if prepare != nil {
-			prepare()
-		}
-		leaf := e.Engine.LeafAt(e.Caret)
-		if e.slashOpen {
-			e.Engine.Replace(leaf.Start, leaf.End, "")
-		}
-		switch item.kind {
-		case "table":
-			e.Engine.Insert(document.Table(3, 3))
-		case "rule":
-			e.Engine.Insert(document.NewBlock("rule", ""))
-		case "image":
-			// The host or inline picker completes the insertion after slash cleanup.
-		case "mermaid-flow":
-			e.InsertMermaidFlowchart()
-		case "mermaid-seq":
-			e.InsertMermaidSequence()
-		case "mermaid-state":
-			e.InsertMermaidState()
-		case "mermaid-timeline":
-			e.InsertMermaidTimeline()
-		default:
-			e.Engine.SetKind(item.kind, item.level)
-		}
-	})
-	e.slashOpen = false
-	e.resetSlashSub()
-	if leaf := e.Engine.LeafAt(e.Caret); strings.HasPrefix(leaf.Block.Text(), "/") {
-		e.dismissSlash(leaf.Block.ID)
-	} else {
-		e.clearSlashDismissed(leaf.Block.ID)
-	}
-	e.RequestFocus, e.reveal = true, true
-	e.sync()
-	if item.kind == "image" && e.attach != nil {
-		e.attach()
-	}
-}
-func (e *Editor) OpenBlockMenu(id, sub string) {
-	e.menuOpen, e.menuID, e.menuSub = true, id, sub
-
-	e.menuScroll = scrollPosition{}
-	e.updateAfter(0)
-}
 
 func (e *Editor) blockByID(id string) *document.Block {
 	return e.Engine.BlockByID(id)
@@ -200,81 +146,11 @@ func toolSeparator() {
 	ui.Box().Style(mygostyle.Width(1), mygostyle.Height(16), mygostyle.Margin(0, 6), mygostyle.Background(mygostyle.Palette.Border))
 }
 
-func (e *Editor) resetSlashSub() {
-	e.slashSub = ""
-	e.slashSubIndex = -1
-	e.slashSubKey = false
-}
-
-func (e *Editor) isSlashDismissed(id string) bool {
-	return id != "" && (id == e.slashDismissed[0] || id == e.slashDismissed[1])
-}
-
-func (e *Editor) dismissSlash(ids ...string) {
-	e.slashOpen = false
-	e.resetSlashSub()
-	var kept [2]string
-	n := 0
-	for _, id := range ids {
-		if id == "" || (n == 1 && kept[0] == id) {
-			continue
-		}
-		kept[n] = id
-		n++
-		if n == len(kept) {
-			break
-		}
-	}
-	e.slashDismissed = kept
-}
-
-func (e *Editor) clearSlashDismissed(id string) {
-	if id == "" {
-		return
-	}
-	for i := range e.slashDismissed {
-		if e.slashDismissed[i] == id {
-			e.slashDismissed[i] = ""
-		}
-	}
-}
-
 func (e *Editor) dismissInlineMenusOnPaste(startID string) {
-	afterID := e.Engine.LeafAt(e.Caret).Block.ID
-	e.dismissSlash(startID, afterID)
 
 	if e.complete.open {
 		e.complete.open, e.complete.dismissed = false, e.complete.start
 	}
-}
-
-func (e *Editor) watchSlash() {
-	wasOpen := e.slashOpen
-	leaf := e.Engine.LeafAt(e.Caret)
-	text := leaf.Block.Text()
-	if e.isSlashDismissed(leaf.Block.ID) && !strings.HasPrefix(text, "/") {
-		e.clearSlashDismissed(leaf.Block.ID)
-	}
-	show := !e.ReadOnly && !e.isSlashDismissed(leaf.Block.ID) && e.Anchor == e.Caret && e.Caret > leaf.Start && (leaf.Block.Kind == "paragraph" || leaf.Block.Kind == "heading") && strings.HasPrefix(text, "/") && !strings.Contains(text, "\n")
-	if !show {
-		e.slashOpen = false
-		e.resetSlashSub()
-		return
-	}
-	query := strings.TrimPrefix(text, "/")
-	if !wasOpen || query != e.slashQuery {
-		e.slashIndex = 0
-		e.resetSlashSub()
-		e.slashReveal = true
-
-		e.slashScroll = scrollPosition{}
-	}
-	e.slashQuery, e.slashOpen = query, true
-}
-func (e *Editor) popups(surface ui.Element) {
-	e.slashMenu(surface)
-	e.selectionBar(surface)
-	e.tableToolbar(surface)
 }
 func (e *Editor) cellTab(back bool) bool {
 	leaf := e.Engine.LeafAt(e.Caret)

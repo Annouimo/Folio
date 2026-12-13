@@ -31,3 +31,33 @@ func TestTableToolbarRowBeyondColumnCount(t *testing.T) {
 		}
 	}
 }
+
+func TestColumnAlignmentRoundTrip(t *testing.T) {
+	e, tt := newTester("正文\n\n| A | B |\n| --- | --- |\n| x | y |")
+	focus(e, tt)
+	id := e.Doc.Blocks[1].ID
+	e.SelectTableLine(id, false, 1)
+	e.invalidate()
+	tt.Frame()
+	if err := tt.Click("居中对齐"); err != nil {
+		t.Fatal(err)
+	}
+	e.Engine.TableInsert(id, true, 0)
+	e.Engine.TableInsert(id, false, 1)
+	e.Engine.TableDelete(id, false, 1)
+	e.sync()
+	out, err := ExportChecked(e.Doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := ImportMarkdown(out)
+	table := reopened.Blocks[1]
+	if len(table.Children) != 3 {
+		t.Fatal(out)
+	}
+	for _, row := range table.Children {
+		if row.Children[1].Align != "center" {
+			t.Fatal(out)
+		}
+	}
+}

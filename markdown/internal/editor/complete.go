@@ -83,7 +83,7 @@ func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem) {
 	m := &e.complete
 	wasOpen := m.open
 	m.open = false
-	if !e.focused || e.Anchor != e.Caret || e.mark != nil || e.slashOpen || e.ReadOnly {
+	if !e.focused || e.Anchor != e.Caret || e.mark != nil || e.ReadOnly {
 		return
 	}
 	leaf := e.Engine.LeafAt(e.Caret)

@@ -25,7 +25,7 @@ method = "文档模型维护内容，视图把排版坐标映射到光标和选�
 name = "输入与显示"
 method = "通过缓冲区处理组合输入，以块为单位复用布局"
 files."buffer.go" = { name = "输入缓冲", method = "组字期间保留上一次已确认的内容" }
-files."view.go" = { name = "正文画布", method = "按视口绘制，窗口失活后停止光标闪烁" }
+files."view.go" = { name = "正文画布", method = "按视口绘制，六点手柄只拖动，窗口失活后停止光标闪烁" }
 files."motion.go" = { name = "编辑动画", method = "跟踪可见块的位置和折叠变化" }
 files."blink.go" = { name = "光标闪烁", method = "停笔 12 秒常亮，正文或插入位置变化后恢复闪烁" }
 files."outline.go" = { name = "大纲跳转", method = "打字机模式按光标定位，普通模式靠上" }
@@ -47,8 +47,8 @@ method = "用同一份布局计算绘制位置与光标命中"
 name = "写作界面"
 method = "单窗口显示当前文档，侧栏随工作区切换月历或文件树"
 files."app.go" = { name = "会话调度", method = "后台读取目录，按工作区与请求代次接收结果，合并保存请求" }
-files."window.go" = { name = "窗口布局", method = "顶栏与正文共享侧栏宽度动画" }
-files."spaceswitch.go" = { name = "横滑切换", method = "手势期间仅预览侧栏，松手按位移和速度决定目标" }
+files."window.go" = { name = "窗口布局", method = "共享侧栏宽度动画，正文过渡保持卡片与工具固定" }
+files."spaceswitch.go" = { name = "横滑切换", method = "手势期间仅预览侧栏，确认后等待目标就绪，分两段切换正文" }
 files."sidebar.go" = { name = "月历与文件树", method = "月历视口独立于所选日期，普通目录按展开状态展示" }
 files."controls.go" = { name = "文档操作", method = "弹层调度文件、图片和导出操作，保留正文现场" }
 files."gitpanel.go" = { name = "提交确认", method = "分开展示变更选择、提交说明和推送重试" }

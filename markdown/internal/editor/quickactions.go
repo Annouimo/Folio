@@ -4,7 +4,7 @@ import (
 	"github.com/Annouimo/Folio/markdown/internal/document"
 )
 
-// Quick toolbar actions invoked by the host's customizable document toolbar.
+// Editing actions invoked by the host.
 // Each mutating method is a no-op when ReadOnly is true, records a single undo
 // step, focuses the editor, and reveals the caret.
 
@@ -21,7 +21,6 @@ func (e *Editor) InsertTableBlock(rows, cols int) {
 	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.slashOpen = false
 	e.Engine.Insert(document.Table(rows, cols))
 	e.sync()
 	e.RequestFocus, e.reveal = true, true
@@ -35,7 +34,6 @@ func (e *Editor) InsertCodeBlock() {
 	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.slashOpen = false
 	leaf := e.Engine.LeafAt(e.Caret)
 	if leaf.Block.Kind == "paragraph" && leaf.Block.Text() == "" {
 		e.Engine.Edit(func() {
@@ -70,7 +68,6 @@ func (e *Editor) InsertMathBlock() {
 	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.slashOpen = false
 	leaf := e.Engine.LeafAt(e.Caret)
 	if leaf.Block.Kind == "paragraph" && leaf.Block.Text() == "" {
 		e.Engine.Edit(func() {
@@ -93,7 +90,6 @@ func (e *Editor) InsertRuleBlock() {
 	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.slashOpen = false
 	e.Engine.Insert(document.NewBlock("rule", ""))
 	e.sync()
 	e.RequestFocus, e.reveal = true, true
@@ -106,7 +102,6 @@ func (e *Editor) InsertColumnsBlock() {
 	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.slashOpen = false
 
 	e.sync()
 	e.RequestFocus, e.reveal = true, true
@@ -120,7 +115,6 @@ func (e *Editor) InsertToggleBlock() {
 	}
 	e.UnmarkText()
 	e.clearBlocks()
-	e.slashOpen = false
 	e.Engine.Edit(func() {
 		leaf := e.Engine.LeafAt(e.Caret)
 		if leaf.Block.Kind == "paragraph" {
@@ -148,7 +142,6 @@ func (e *Editor) SetBlockKind(kind string, level int) {
 		level = 0
 	}
 	e.UnmarkText()
-	e.slashOpen = false
 	if len(e.blocks.ids) > 0 {
 		e.Engine.SetBlocksKind(e.BlockSelection(), kind, level)
 	} else {

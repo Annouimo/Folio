@@ -125,8 +125,6 @@ func (e *Editor) openListNumPopover(id string, curNum int, at ui.Rect, focusInpu
 			curNum = n
 		}
 	}
-	e.menuOpen, e.menuSub = false, ""
-	e.slashOpen = false
 	e.closeLangPicker()
 	e.listNumOpen = true
 	e.listNumOpened = false

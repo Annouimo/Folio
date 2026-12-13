@@ -20,7 +20,7 @@ func (e *Editor) SetReadOnly(on bool) {
 	if e.contextOpen != nil {
 		e.contextOpen.Set(false)
 	}
-	e.slashOpen, e.linkOpen, e.menuOpen, e.ctxMenuOpen = false, false, false, false
+	e.linkOpen, e.ctxMenuOpen = false, false
 	e.closeLangPicker()
 
 	e.find.replace = false

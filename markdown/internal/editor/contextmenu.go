@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -470,9 +469,6 @@ func (e *Editor) canInlineFormat() bool {
 }
 
 func (e *Editor) closeTransientPopupsForContextMenu() {
-	e.menuOpen, e.menuID, e.menuSub = false, "", ""
-	e.slashOpen = false
-	e.resetSlashSub()
 	e.linkOpen = false
 
 	e.listNumOpen = false
@@ -560,8 +556,6 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 		pal := glassMenuColors(t, e.page)
 		hasSelection := e.Anchor != e.Caret || len(e.blocks.ids) > 0
 		noContent := e.Len() == 0 && len(e.blocks.ids) == 0
-
-		blockIDs := e.BlockSelection()
 
 		mainPill := NewGlassMenuPanel(panel, contextMenuRadius)
 		styleGlassMenuPanel(panel, contextMenuWidth, pal, func(p *ui.Painter, r ui.Rect) { mainPill.Paint(p, r, pal.highlight) })
@@ -829,70 +823,6 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 			return
 		}
 
-		if e.canInlineFormat() {
-			style := e.Engine.CurrentStyle()
-			formatTip := func(name, command string) string {
-				if command != "" {
-					if combo := e.binding(command); combo.Valid() {
-						return fmt.Sprintf("%s (%s)", name, combo.Label())
-					}
-				}
-				return name
-			}
-
-			// Top quick-formatting icon strip (single compact row, keyboard Left/Right navigable).
-			m.Group(func(row ui.Element) {
-				row.Label(i18n.T("文本格式")).Style(s.Gap(2)).Style(s.Padding(1, 0)).Style(s.Justify(s.SpaceBetween)).Style(s.Align(s.Center))
-				quickBtn := func(key, label, tip string, icon *ui.SVG, active, checkable bool, run func()) {
-					var btn ui.Element
-					if checkable {
-						btn = m.CheckItem(ui.NewSignal(active))
-					} else {
-						btn = m.Item()
-					}
-					mainPill.Bind(btn, pal.highlight, contextRowRadius)
-					btn.Style(s.Width(30), s.Height(28)).Style(s.Radius(contextRowRadius)).Style(s.Align(s.Center), s.Justify(s.Center)).
-						Label(label).Tooltip(tip).Style(s.Cursor(s.CursorPointer))
-					icColor := pal.icon
-					if active {
-						btn.Style(s.Background(pal.quickActiveBg))
-						icColor = pal.quickActiveInk
-					}
-					btn.Children(func() {
-						ui.Icon(icon).Style(s.FontSize(15), s.TextColor(icColor), s.When(func() bool { return mainPill.RowActive(btn, false) }, s.TextColor(pal.onHighlight)))
-					})
-					btn.OnClick(func() {
-						run()
-					})
-				}
-				quickBtn("bold", i18n.T("加粗"), formatTip(i18n.T("加粗"), "bold"), iconBold, style.Bold, true, func() {
-					e.Wrap("**")
-					e.Focus()
-				})
-				quickBtn("italic", i18n.T("斜体"), formatTip(i18n.T("斜体"), "italic"), iconItalic, style.Italic, true, func() {
-					e.Wrap("*")
-					e.Focus()
-				})
-
-				quickBtn("strike", i18n.T("删除线"), formatTip(i18n.T("删除线"), "strike"), iconStrike, style.Strike, true, func() {
-					e.Wrap("~~")
-					e.Focus()
-				})
-				quickBtn("code", i18n.T("行内代码"), formatTip(i18n.T("行内代码"), "code"), iconCode, style.Code, true, func() {
-					e.Wrap("`")
-					e.Focus()
-				})
-				quickBtn("link", i18n.T("添加链接"), i18n.T("添加链接"), iconLink, style.Link != "", true, func() {
-					e.EditLink()
-				})
-				quickBtn("clear", i18n.T("清除样式"), formatTip(i18n.T("清除样式"), "clear-format"), iconRemoveFormatting, false, false, func() {
-					e.ClearFormatting()
-				})
-			})
-			glassMenuSeparator(pal)
-		}
-
-		// Clipboard actions.
 		if !e.ReadOnly {
 			cut, _ := menuRow(m.Item(), iconScissors, s.Color{}, i18n.T("剪切"), (Combo{Mods: ui.Cmd, Key: ui.KeyX}).Label(), !hasSelection, false)
 			cut.OnClick(func() {
@@ -943,53 +873,6 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 				fmtItem.OnClick(func() {
 					e.FormatCodeBlock(codeID)
 					e.Focus()
-				})
-			}
-		}
-
-		if !e.ReadOnly {
-			glassMenuSeparator(pal)
-
-			if !e.ReadOnly {
-
-				// Insert submenu with softly tinted Lucide icons.
-				submenu(iconSquarePlus, i18n.T("插入元素"), func(m *ui.MenuParts) {
-					addInsert := func(label, mdHint string, icon *ui.SVG, tintName string, run func()) {
-						it, _ := menuRow(m.Item(), icon, e.tint(tintName), label, "", false, false)
-						if mdHint != "" {
-							it.Tooltip(label + "\n" + i18n.T("Markdown：") + i18n.T(mdHint))
-						}
-						it.OnClick(func() {
-							if len(blockIDs) > 0 {
-								e.Engine.FocusBlock(blockIDs[len(blockIDs)-1])
-								e.clearBlocks()
-							}
-							run()
-							e.RequestFocus, e.reveal = true, true
-							e.sync()
-						})
-					}
-					addInsert(i18n.T("表格"), "", iconTable, "teal", func() {
-						e.Engine.Insert(document.Table(3, 3))
-					})
-					addInsert(i18n.T("代码块"), "``` 空格", iconCodeBlock, "green", func() {
-						e.Engine.Insert(document.NewBlock("code", ""))
-					})
-					addInsert(i18n.T("公式"), "$$", iconSigma, "teal", func() {
-						e.Engine.Insert(document.NewBlock("math", ""))
-					})
-					addInsert(i18n.T("引用"), "> 空格", iconQuote, "blue", func() {
-						e.Engine.Insert(document.NewBlock("quote", ""))
-					})
-					addInsert(i18n.T("分隔线"), "---", iconRule, "orange", func() {
-						e.Engine.Insert(document.NewBlock("rule", ""))
-					})
-					if e.attach != nil {
-						addInsert(i18n.T("图片"), "", iconImage, "yellow", func() {
-							e.attach()
-						})
-					}
-
 				})
 			}
 		}

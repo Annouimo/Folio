@@ -24,7 +24,7 @@ func ExportChecked(d *document.Document) (string, error) {
 		return true
 	}
 	if !check(d.Blocks) {
-		return "", errors.New("表格含 Markdown 无法保存的合并或对齐方式，请先拆分单元格或统一列对齐。原文件未改动")
+		return "", errors.New("表格含无法用 Markdown 保存的合并或对齐方式。请撤销相关修改或统一列对齐，原文件未改动")
 	}
 	out := ExportMarkdown(d)
 	src := d.ImportSource

@@ -92,6 +92,11 @@ func (a *App) View() {
 		dark          bool
 	}
 	u.DynamicOn(func() layout { z := c.Size().Get(); return layout{a.tick.Get(), z.Width, z.Height, c.Theme().Dark} }, func(l layout) {
+		if t := a.pager.turn; t != nil && t.ready {
+			t.ready = false
+			t.start = c.Now()
+			c.After(0, func() { a.animate(c) })
+		}
 		dark := a.Appearance == 2 || a.Appearance == 0 && l.dark
 		a.height = l.height
 		if a.pendingAnchor && a.height > 0 {
@@ -168,7 +173,12 @@ func (a *App) View() {
 						a.empty()
 						return
 					}
-					d.Editor.View(markdown.Options{Width: width, Theme: a.theme, Preferences: a.Writing, Changed: func() { a.change(d) }, LoadPreview: a.preview(d), Attach: func() { a.attach(d) }, Link: a.follow})
+					d.Editor.View(markdown.Options{Width: width, Theme: a.theme, Preferences: a.Writing,
+						Changed: func() { a.change(d) }, LoadPreview: a.preview(d), Link: a.follow,
+						BodyTransform: func() (float32, float32) {
+							progress := a.bodyShift.Get()
+							return 10 * progress, 1 - .78*abs32(progress)
+						}})
 					u.DynamicOn(a.success.Get, func(v string) {
 						if v != "" {
 							u.Row().Style(s.Position(s.Absolute), s.Bottom(24), s.Right(32), s.Background(p.bar), s.Radius(9), s.Padding(9, 15)).Children(func() { label(v, 13, p.ink) })

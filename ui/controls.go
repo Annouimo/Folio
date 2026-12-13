@@ -399,6 +399,12 @@ func (a *App) more(m *u.Menu) {
 		m.Item("查找与替换").OnClick(func() { d.Editor.Find(true) })
 		m.Separator()
 		m.Item("插入本地图片…").OnClick(func() { a.attach(d) })
+		m.Item("插入表格").OnClick(func() {
+			if !d.Editor.Composing() {
+				d.Editor.InsertTable()
+				a.change(d)
+			}
+		})
 		m.Item("另存 Markdown 副本…").OnClick(func() { a.export(false) })
 		m.Item("导出 PDF…").OnClick(func() { a.export(true) })
 		m.Separator()

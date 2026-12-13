@@ -4,6 +4,8 @@ package ui
 // 侧栏单独平移，正文和顶栏不参与逐帧重建。松手确定目标前不改变文档。
 
 import (
+	"github.com/Annouimo/Folio/journal"
+	"github.com/Annouimo/Folio/workspace"
 	"math"
 	"time"
 
@@ -46,7 +48,16 @@ type swipeSample struct {
 	dx float32
 }
 
+// Only one editor is mounted. Keep the current page intact during disk I/O.
+// The path, word count, focus and input target change together at the seam.
+type pageTurn struct {
+	target, step, opening int
+	from                  float64
+	start                 time.Time
+	incoming, ready       bool
+}
 type pager struct {
+	turn            *pageTurn
 	now             time.Time
 	queued, reduced bool
 
@@ -117,6 +128,7 @@ func (a *App) pagerScroll(ev ui.ScrollEvent, now time.Time) bool {
 			return false
 		}
 		if abs32(p.sx) > abs32(p.sy)*1.2 && len(a.Spaces) > 1 {
+			a.interruptTurn()
 			p.axis = axisHorizontal
 			p.travel, p.samples, p.velocity, p.spring = 0, p.samples[:0], 0, nil
 			a.trackSwipe(p.sx, now)
@@ -186,17 +198,23 @@ func (a *App) endSwipe() {
 	}
 	p.swipe = 0
 	if step != 0 {
-		a.activate(idx + step)
+		a.beginTurn(idx+step, step, float64(idx)+pages)
+		return
 	}
 	a.pagerSettle(a.Active, float64(idx)+pages)
 }
 func (a *App) animate(c *ui.Context) {
 	p := &a.pager
 	p.now = c.Now()
+	p.reduced = c.Preferences().ReduceMotion
 	if p.axis == axisHorizontal && p.now.Sub(p.last) >= swipeLift {
 		a.endSwipe()
 	}
+	a.advanceTurn()
 	x := -p.swipe * rail
+	if t := p.turn; t != nil && !t.incoming {
+		x = -float32(t.from-float64(a.Active)) * rail
+	}
 	if sp := p.spring; sp != nil {
 		x = float32(sp.offset(p.now))
 		if sp.index != a.Active || abs32(x) < .25 || p.reduced {
@@ -208,7 +226,7 @@ func (a *App) animate(c *ui.Context) {
 		x = 0
 	}
 	a.offset.Set(x)
-	if p.moving() && !p.queued {
+	if (p.moving() || p.turn != nil && !p.turn.start.IsZero()) && !p.queued {
 		p.queued = true
 		c.After(time.Second/60, func() { p.queued = false; a.animate(c) })
 	}
@@ -270,10 +288,94 @@ func abs32(v float32) float32 {
 
 // 快捷键与弹窗优先于尚未松手的横滑。
 func (a *App) stopPaging() {
+	a.interruptTurn()
 	if a.pager.moving() {
 		a.pager.axis = axisDone
 		a.pager.swipe = 0
 		a.pager.spring = nil
 		a.offset.Set(0)
 	}
+}
+
+func (a *App) interruptTurn() {
+	if a.pager.turn != nil {
+		a.pager.turn = nil
+		a.bodyShift.Set(0)
+		a.offset.Set(0)
+	}
+}
+
+func (a *App) beginTurn(target, step int, from float64) {
+	p := &a.pager
+	w := a.Spaces[target]
+	t := &pageTurn{target: target, step: step, opening: a.opening, from: from, start: p.now}
+	p.turn = t
+	path := w.Path
+	if path == "" && w.Journal {
+		path = journal.Path(time.Now())
+	}
+	if w.Current == nil && path != "" && a.dispatch != nil {
+		t.start = time.Time{}
+		go func() {
+			d, err := workspace.Open(w.Root, path, w.Journal, false)
+			a.post(func() {
+				if p.turn != t {
+					return
+				}
+				if err != nil || a.opening != t.opening || target >= len(a.Spaces) || a.Spaces[target] != w || w.Current != nil || !a.available() {
+					a.interruptTurn()
+					if err != nil {
+						a.warn(err)
+					}
+					return
+				}
+				if d.Disk.Exists {
+					d.Editor.Restore(w.Position)
+				}
+				w.Current, w.Path = d, path
+				// The next UI frame supplies the clock, even after a slow open.
+				t.start = time.Time{}
+				t.ready = true
+				a.redraw()
+			})
+		}()
+		return
+	}
+	a.advanceTurn()
+}
+
+func (a *App) advanceTurn() {
+	p := &a.pager
+	t := p.turn
+	if t == nil || t.start.IsZero() {
+		return
+	}
+	if a.opening != t.opening || a.panel != "" {
+		a.interruptTurn()
+		return
+	}
+	elapsed := p.now.Sub(t.start)
+	const seam = 80 * time.Millisecond
+	const total = 180 * time.Millisecond
+	if !p.reduced && elapsed < seam {
+		a.bodyShift.Set(-float32(t.step) * float32(elapsed) / float32(seam))
+		return
+	}
+	if !t.incoming {
+		if !a.available() {
+			a.interruptTurn()
+			return
+		}
+		t.incoming = true
+		a.activate(t.target)
+		t.opening = a.opening
+		a.pagerSettle(a.Active, t.from)
+	}
+	if p.reduced || elapsed >= total {
+		p.turn = nil
+		a.bodyShift.Set(0)
+		return
+	}
+	f := float32(total-elapsed) / float32(total-seam)
+	a.bodyShift.Set(float32(t.step) * f * f)
 }

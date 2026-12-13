@@ -1,6 +1,10 @@
 package editor
 
 import (
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -48,56 +52,8 @@ func TestGlassContextMenuQARegressions(t *testing.T) {
 		}
 	}
 
-	// P2-1 & P2-3: Submenu leaves a visible ~4 DIP gap when opening right AND
-	// when flipping left near the right window edge, and omits ambiguous ">" hint.
-	tt.RightClickAt(ui.Point{X: 220, Y: 120})
-	if err := tt.Click("插入元素"); err != nil {
-		t.Fatalf("open 插入元素 submenu (right): %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	if tt.HasText(">") {
-		t.Fatalf("insert submenu should not render ambiguous '>' hint text; texts=%q", tt.Texts())
-	}
-	triggerR, ok1 := tt.Find("插入元素")
-	tableR, ok2 := tt.Find("表格")
-	if !ok1 || !ok2 {
-		t.Fatalf("missing submenu rects: trigger=%v table=%v", ok1, ok2)
-	}
-	// Main panel right edge is trigger right edge + 6px padding + 1px border;
-	// submenu panel left edge is table item left edge - 6px padding - 1px border.
-	mainRight := triggerR.X + triggerR.W + 7
-	subLeft := tableR.X - 7
-	if gap := subLeft - mainRight; gap < 3 || gap > 5 {
-		t.Fatalf("right-opening submenu gap = %.2f DIP (mainRight=%.1f subLeft=%.1f); want ~4 DIP", gap, mainRight, subLeft)
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-
-	// Near right window edge (width=900): submenu flips to the left with ~4 DIP gap too.
-	tt.RightClickAt(ui.Point{X: 600, Y: 120})
-	if err := tt.Click("插入元素"); err != nil {
-		t.Fatalf("open 插入元素 submenu (left flip): %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	triggerL, ok1 := tt.Find("插入元素")
-	tableL, ok2 := tt.Find("表格")
-	if !ok1 || !ok2 {
-		t.Fatalf("missing flipped submenu rects: trigger=%v table=%v", ok1, ok2)
-	}
-	mainLeft := triggerL.X - 7
-	subRight := tableL.X + tableL.W + 7
-	if gap := mainLeft - subRight; gap < 3 || gap > 5 {
-		t.Fatalf("left-flipped submenu gap = %.2f DIP (subRight=%.1f mainLeft=%.1f); want ~4 DIP", gap, subRight, mainLeft)
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-
 	// P2-2: Inside a code block, hide the quick-formatting strip (and color dots)
-	// while keeping clipboard & insert actions available.
+	// while keeping clipboard actions available.
 	ce, ctt := newTester("```go\nfunc main() {}\n```")
 	focus(ce, ctt)
 	codeStart := ui.UTF16Len("func ")
@@ -117,7 +73,7 @@ func TestGlassContextMenuQARegressions(t *testing.T) {
 			t.Fatalf("code block context menu should hide %q", hidden)
 		}
 	}
-	for _, shown := range []string{"剪切", "复制", "复制为纯文本", "粘贴", "粘贴为纯文本", "插入元素", "全选"} {
+	for _, shown := range []string{"剪切", "复制", "复制为纯文本", "粘贴", "粘贴为纯文本", "全选"} {
 		if _, found := ctt.AccessNamed(shown); !found {
 			t.Fatalf("code block context menu missing %q", shown)
 		}
@@ -326,5 +282,76 @@ func TestGlassContextMenuRightClickMovesCaretAndPreservesSelection(t *testing.T)
 	}
 	if e.Anchor != 0 || e.Caret != selEnd {
 		t.Fatalf("expected non-empty selection (0, %d) to be preserved, got (%d, %d)", selEnd, e.Anchor, e.Caret)
+	}
+}
+
+// Inspect the actual text band or glyph, excluding shortcuts and row borders.
+// Accessibility labels alone used to pass even when drawing was missing.
+func TestWritingMenuInk(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		theme := ui.LightTheme()
+		if dark {
+			theme = ui.DarkTheme()
+		}
+		e := New("正文写作\n\n第二段\n\n| A | B |\n| --- | --- |\n| x | y |")
+		tt := ui.NewTester(func() { ui.Current().SetTheme(theme); View(e, Options{Width: 900, Theme: theme}) }, 900, 650)
+		defer tt.Close()
+		tt.Frame()
+		focus(e, tt)
+		e.SetSelection(0, 4)
+		tt.Frame()
+		if _, ok := tt.Find("加粗"); ok {
+			t.Fatal("format bar")
+		}
+		r, _, _ := e.BoundsForRange(ui.TextInputRange{Start: 0, End: 0})
+		tt.RightClickAt(ui.Point{X: r.X + 4, Y: r.Y + r.H/2})
+		check := func(name string, text bool, items ...string) {
+			tt.Advance(300 * time.Millisecond)
+			im := tt.Image()
+			if dir := os.Getenv("FOLIO_SHOTS"); dir != "" {
+				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%t.png", name, dark)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, im); err != nil {
+					t.Fatal(err)
+				}
+				f.Close()
+			}
+			for _, item := range items {
+				rect, ok := tt.Find(item)
+				if !ok {
+					t.Fatalf("missing %s", item)
+				}
+				x0, x1 := int(rect.X)+3, int(rect.X+rect.W)-3
+				if text {
+					x0, x1 = int(rect.X)+34, int(rect.X)+105
+				}
+				lo, hi := [3]int{255, 255, 255}, [3]int{}
+				for y := int(rect.Y) + 4; y < int(rect.Y+rect.H)-4; y++ {
+					for x := x0; x < x1; x++ {
+						pixel := im.RGBAAt(x, y)
+						for k, c := range []int{int(pixel.R), int(pixel.G), int(pixel.B)} {
+							lo[k] = min(lo[k], c)
+							hi[k] = max(hi[k], c)
+						}
+					}
+				}
+				if contrast := max(hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2]); contrast < 45 {
+					t.Errorf("empty %s dark=%v range=%d", item, dark, contrast)
+				}
+			}
+		}
+		check("body", true, "剪切", "复制", "复制为纯文本", "粘贴", "粘贴为纯文本", "全选")
+		for _, item := range []string{"插入元素", "加粗", "删除线"} {
+			if _, ok := tt.Find(item); ok {
+				t.Fatal(item)
+			}
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		e.SelectTableLine(e.Doc.Blocks[2].ID, false, 1)
+		e.invalidate()
+		check("table", false, "在左侧插入列", "在右侧插入列", "左对齐", "居中对齐", "右对齐", "删除列")
 	}
 }

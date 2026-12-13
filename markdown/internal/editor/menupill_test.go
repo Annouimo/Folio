@@ -312,105 +312,6 @@ func TestGlassPopoverMenuSlidingPillSubmenuDimAndReduceMotion(t *testing.T) {
 	}
 }
 
-func TestGlassBodyContextMenuSubmenuParentDimming(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		name := "light"
-		if dark {
-			name = "dark"
-		}
-		t.Run(name, func(t *testing.T) {
-			e := New("Hello world paragraph")
-			accent := s.RGB(16, 185, 129)
-			tt := ui.NewTester(func() {
-				c := ui.Current()
-				th := *c.Theme()
-				th.Accent = accent
-				th.AccentText = s.RGB(255, 255, 255)
-				c.SetTheme(&th)
-
-				w := c.Size().Get().Width
-				View(e, Options{Width: w, Theme: &th})
-			}, 960, 680)
-			tt.SetDark(dark)
-			focus(e, tt)
-
-			rect, _, ok := e.BoundsForRange(ui.TextInputRange{Start: 0, End: 0})
-			if !ok {
-				t.Fatal("missing caret bounds")
-			}
-			tt.RightClickAt(ui.Point{X: rect.X + 4, Y: rect.Y + rect.H/2})
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-
-			openImg := tt.Image()
-			insertR, ok := tt.Find("插入元素")
-			if !ok {
-				t.Fatalf("missing 插入元素; texts=%q", tt.Texts())
-			}
-
-			// Hover 插入元素: fixed neutral highlight capsule + submenu opens.
-			tt.MoveTo(ui.Point{X: insertR.X + insertR.W/2, Y: insertR.Y + insertR.H/2})
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-			pIns := tt.Image().RGBAAt(int(insertR.X+insertR.W-20), int(insertR.Y+insertR.H/2))
-			pillCol := s.RGB(pIns.R, pIns.G, pIns.B)
-			assertNeutralHighlight(t, pillCol, accent)
-			baseInsert := countAccentPixelsTol(openImg, insertR, pillCol, 8)
-			if got := countAccentPixelsTol(tt.Image(), insertR, pillCol, 8); got < baseInsert+40 {
-				t.Fatalf("expected neutral highlight capsule on 插入元素, got %d pixels (baseline %d)", got, baseInsert)
-			}
-
-			tableR, ok := tt.Find("表格")
-			if !ok {
-				t.Fatalf("missing 表格 in 插入元素 submenu; texts=%q", tt.Texts())
-			}
-
-			// Move into submenu onto 表格: submenu item highlights with neutral pill,
-			// while parent 插入元素 dims out of active highlight.
-			tt.MoveTo(ui.Point{X: tableR.X + tableR.W/2, Y: tableR.Y + tableR.H/2})
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-			subImg := tt.Image()
-			if got := countAccentPixelsTol(subImg, tableR, pillCol, 8); got < 40 {
-				t.Fatalf("expected neutral highlight capsule on submenu item 表格, got %d pixels", got)
-			}
-			if got := countAccentPixelsTol(subImg, insertR, pillCol, 8); got > baseInsert+80 {
-				t.Fatalf("expected parent 插入元素 to dim out of active highlight when submenu item is highlighted, still had %d pixels (baseline %d)", got, baseInsert)
-			}
-			dimSample := subImg.RGBAAt(int(insertR.X+insertR.W-20), int(insertR.Y+insertR.H/2))
-			if absDiffU8(dimSample.R, pillCol.R) <= 6 && absDiffU8(dimSample.G, pillCol.G) <= 6 && absDiffU8(dimSample.B, pillCol.B) <= 6 {
-				t.Fatalf("expected parent 插入元素 right margin to dim from %+v, got %+v", pillCol, dimSample)
-			}
-
-			// Exit submenu via Left arrow (as in TC-03): submenu closes and parent
-			// 插入元素 immediately restores its active highlight capsule.
-			tt.Key(0, ui.KeyLeft)
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-			if got := countAccentPixelsTol(tt.Image(), insertR, pillCol, 8); got < baseInsert+40 {
-				t.Fatalf("expected 插入元素 to restore neutral highlight capsule after exiting submenu, got %d pixels (baseline %d)", got, baseInsert)
-			}
-
-			// Re-enter submenu onto 表格, then jump straight to 全选 on main panel:
-			// 全选 must immediately render active neutral highlight.
-			tt.Key(0, ui.KeyRight)
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-			selectAllR, ok := tt.Find("全选")
-			if !ok {
-				t.Fatalf("missing 全选; texts=%q", tt.Texts())
-			}
-			baseSelectAll := countAccentPixelsTol(openImg, selectAllR, pillCol, 8)
-			tt.MoveTo(ui.Point{X: selectAllR.X + selectAllR.W/2, Y: selectAllR.Y + selectAllR.H/2})
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-			if got := countAccentPixelsTol(tt.Image(), selectAllR, pillCol, 8); got < baseSelectAll+40 {
-				t.Fatalf("expected 全选 to highlight with neutral capsule when jumping from submenu, got %d pixels (baseline %d)", got, baseSelectAll)
-			}
-		})
-	}
-}
-
 func TestGlassBodyContextMenuLeaveToClearAndKeyboard(t *testing.T) {
 	e := New("Hello world paragraph")
 	accent := s.RGB(16, 185, 129)
@@ -436,7 +337,7 @@ func TestGlassBodyContextMenuLeaveToClearAndKeyboard(t *testing.T) {
 	tt.Frame()
 
 	openImg := tt.Image()
-	boldR, ok1 := tt.Find("加粗")
+	allR, ok1 := tt.Find("全选")
 	copyR, ok2 := tt.Find("复制")
 	pasteR, ok3 := tt.Find("粘贴")
 	pastePlainR, ok4 := tt.Find("粘贴为纯文本")
@@ -444,26 +345,26 @@ func TestGlassBodyContextMenuLeaveToClearAndKeyboard(t *testing.T) {
 		t.Fatalf("missing items: %v %v %v %v", ok1, ok2, ok3, ok4)
 	}
 
-	// 1. Hover 加粗 -> neutral capsule visible.
-	tt.MoveTo(ui.Point{X: boldR.X + boldR.W/2, Y: boldR.Y + boldR.H/2})
+	// 1. Hover 全选 -> neutral capsule visible.
+	tt.MoveTo(ui.Point{X: allR.X + allR.W/2, Y: allR.Y + allR.H/2})
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
-	pBold := tt.Image().RGBAAt(int(boldR.X+4), int(boldR.Y+4))
-	pillCol := s.RGB(pBold.R, pBold.G, pBold.B)
+	pAll := tt.Image().RGBAAt(int(allR.X+4), int(allR.Y+4))
+	pillCol := s.RGB(pAll.R, pAll.G, pAll.B)
 	assertNeutralHighlight(t, pillCol, accent)
-	baseBold := countAccentPixelsTol(openImg, boldR, pillCol, 8)
+	baseAll := countAccentPixelsTol(openImg, allR, pillCol, 8)
 	basePaste := countAccentPixelsTol(openImg, pasteR, pillCol, 8)
 	basePastePlain := countAccentPixelsTol(openImg, pastePlainR, pillCol, 8)
-	if got := countAccentPixelsTol(tt.Image(), boldR, pillCol, 8); got < baseBold+40 {
-		t.Fatalf("expected neutral highlight on 加粗, got %d pixels (baseline %d)", got, baseBold)
+	if got := countAccentPixelsTol(tt.Image(), allR, pillCol, 8); got < baseAll+40 {
+		t.Fatalf("expected neutral highlight on 全选, got %d pixels (baseline %d)", got, baseAll)
 	}
 
-	// 2. Move off 加粗 onto disabled 复制 -> highlight clears promptly.
+	// 2. Move off 全选 onto disabled 复制 -> highlight clears promptly.
 	tt.MoveTo(ui.Point{X: copyR.X + copyR.W/2, Y: copyR.Y + copyR.H/2})
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
-	if got := countAccentPixelsTol(tt.Image(), boldR, pillCol, 8); got > baseBold {
-		t.Fatalf("expected 加粗 highlight to clear when pointer moves onto disabled 复制, still had %d pixels (baseline %d)", got, baseBold)
+	if got := countAccentPixelsTol(tt.Image(), allR, pillCol, 8); got > baseAll {
+		t.Fatalf("expected 全选 highlight to clear when pointer moves onto disabled 复制, still had %d pixels (baseline %d)", got, baseAll)
 	}
 
 	// 3. Move onto 粘贴 -> appears cleanly on 粘贴.

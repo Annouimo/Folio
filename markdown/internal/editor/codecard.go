@@ -389,8 +389,6 @@ func (e *Editor) codeCardInteraction() (id string, held bool) {
 	switch {
 	case e.ctxMenuOpen:
 		return e.contextCodeID, true
-	case e.menuOpen:
-		return e.menuID, true
 	case e.langOpen:
 		return e.langID, true
 	case e.dragID != "":

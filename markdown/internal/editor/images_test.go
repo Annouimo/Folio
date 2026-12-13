@@ -318,7 +318,7 @@ func TestImageBlockHandlePositionAndCaptionRelayout(t *testing.T) {
 	}
 }
 
-func TestImageBlockHandleDragPlusAndMenu(t *testing.T) {
+func TestImageBlockHandleDrag(t *testing.T) {
 	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 240, 180)))
 	e, tt := imageTester("First\n\n```go\nfmt.Println(1)\n```\n\n![pic](photo.png)\n\nLast", 900, ImageResource{Bitmap: bmp}, nil, nil)
 	imgID := e.Doc.Blocks[2].ID
@@ -363,24 +363,12 @@ func TestImageBlockHandleDragPlusAndMenu(t *testing.T) {
 	}
 	tt.Frame()
 
-	// Click + beside the image handle to insert an empty paragraph after it.
-	bounds, _ = tt.Find("文档")
-	plus := e.handles[2].plus()
-	tt.MoveTo(ui.Point{X: bounds.X + plus.X + 10, Y: bounds.Y + plus.Y + 10})
-	tt.ClickAt(ui.Point{X: bounds.X + plus.X + 10, Y: bounds.Y + plus.Y + 10})
-	tt.Frame()
-	if len(e.Doc.Blocks) != 5 || e.Doc.Blocks[3].Kind != "paragraph" || e.Doc.Blocks[3].Text() != "" {
-		t.Fatalf("plus beside image handle did not insert empty paragraph: len=%d", len(e.Doc.Blocks))
-	}
-	tt.Key(ui.Cmd, ui.KeyZ)
-	tt.Frame()
-
-	// Click :: on the image handle to open the block menu.
+	before := e.Revision()
 	bounds, _ = tt.Find("文档")
 	imgHandle = e.handles[2]
 	tt.ClickAt(ui.Point{X: bounds.X + imgHandle.rect.X + 10, Y: bounds.Y + imgHandle.rect.Y + 10})
 	tt.Frame()
-	if !e.menuOpen || e.menuID != imgID {
-		t.Fatalf("clicking image handle did not open block menu: open=%v id=%q want=%q", e.menuOpen, e.menuID, imgID)
+	if e.Revision() != before || e.dragID != "" {
+		t.Fatal("image click changed document")
 	}
 }

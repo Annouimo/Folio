@@ -272,43 +272,7 @@ func TestCodeCardPointerKeepsActiveAppearance(t *testing.T) {
 	check("B after releasing the handle in the margin", b, idle)
 }
 
-func TestCodeBlockMenuCopyKeepsTextSelection(t *testing.T) {
-	const code = "var value = 1"
-	e, tt := newTester("Before\n\n```go\n" + code + "\n```\n\nAfter")
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	id := e.Doc.Blocks[1].ID
-	surface, ok := tt.Find("文档")
-	if !ok {
-		t.Fatal("missing writing surface")
-	}
-	r := e.indexedRow(e.rowIDs[id])
-	x, y := surface.X+r.x, surface.Y+r.y+7
-	tt.Press(ui.Point{X: x + 40, Y: y}, 0)
-	tt.MoveTo(ui.Point{X: x + 8, Y: y})
-	tt.Release(ui.Point{X: x + 8, Y: y})
-	anchor, caret := e.Positions()
-	if anchor <= caret {
-		t.Fatal("expected a backwards code text selection")
-	}
-	h := e.indexedHandle(e.handleIDs[id]).rect
-	tt.ClickAt(ui.Point{X: surface.X + h.X + h.W/2, Y: surface.Y + h.Y + h.H/2})
-	if !e.menuOpen {
-		t.Fatal("expected the block handle menu to open")
-	}
-	if err := tt.Click("复制"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if got := tt.Clipboard(); got != code {
-		t.Fatalf("clipboard = %q, want the full code %q", got, code)
-	}
-	if a, c := e.Positions(); a != anchor || c != caret || !e.Focused() {
-		t.Fatalf("copy lost the original selection: (%d, %d), want (%d, %d)", a, c, anchor, caret)
-	}
-}
-
-func TestCodeCardFoldWithCaretInsideAndAutoUnfoldOnEditFindAndMenu(t *testing.T) {
+func TestCodeCardFoldWithCaretInsideAndAutoUnfoldOnEditFind(t *testing.T) {
 	md := "Before\n\n```python\ndef compute(x):\n    return x * 42\n```\n\nAfter"
 	e, tt := newTester(md)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -359,27 +323,6 @@ func TestCodeCardFoldWithCaretInsideAndAutoUnfoldOnEditFindAndMenu(t *testing.T)
 	}
 	e.closeFind()
 	tt.Frame()
-
-	// Fold via Block Menu ("折叠代码") and unfold via Block Menu ("展开代码").
-	e.OpenBlockMenu(codeBlock.ID, "")
-	tt.Frame()
-	if err := tt.Click("折叠代码"); err != nil {
-		t.Fatalf("click 折叠代码 in block menu: %v", err)
-	}
-	tt.Frame()
-	if !e.IsCodeFolded(codeBlock.ID) {
-		t.Fatal("expected block menu 折叠代码 to fold code block")
-	}
-
-	e.OpenBlockMenu(codeBlock.ID, "")
-	tt.Frame()
-	if err := tt.Click("展开代码"); err != nil {
-		t.Fatalf("click 展开代码 in block menu: %v", err)
-	}
-	tt.Frame()
-	if e.IsCodeFolded(codeBlock.ID) {
-		t.Fatal("expected block menu 展开代码 to unfold code block")
-	}
 
 	// Programmatic text edit on a folded code block preserves incremental vs full handle Y.
 	e.ToggleCodeFold(codeBlock.ID)

@@ -143,7 +143,6 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.fileDragInside = false
 		ed.clearBlocks()
 		ed.ctxMenuOpen = false
-		ed.menuOpen = false
 
 		ed.closeLangPicker()
 		ed.imageCaptionID = ""

@@ -23,13 +23,14 @@ type Position struct {
 	Scroll        float32
 }
 type Options struct {
+	// BodyTransform affects only the scroll viewport, leaving navigation fixed.
+	BodyTransform func() (offsetX, opacity float32)
 	Preferences
 	Width   float32
 	Theme   *ui.Theme
 	Changed func()
 	Image   func(string) image.Image
 	Link    func(string)
-	Attach  func()
 	// LoadPreview 可先返回 loading=true，完成后由宿主调用 ImageReady。
 	LoadPreview func(string) (im image.Image, loading bool)
 }
@@ -81,10 +82,10 @@ func (o Options) native() editor.Options {
 
 func (e *Editor) View(o Options) {
 	x := o.native()
+	x.BodyTransform = o.BodyTransform
 	x.Outline, x.OutlineWidth = e.outline, e.outlineWidth
 	x.SetOutline = func(v bool) { e.outline = v }
 	x.SetOutlineWidth = func(w float32) { e.outlineWidth = w }
-	x.Attach = o.Attach
 	if o.LoadPreview != nil {
 		x.LoadImage = func(path string) editor.ImageResource {
 			im, busy := o.LoadPreview(path)
@@ -167,3 +168,6 @@ func NewAt(src string, at int) *Editor {
 	}
 	return New(src)
 }
+
+// InsertTable adds a small editable pipe table in a single undo step.
+func (e *Editor) InsertTable() { e.core.InsertTableBlock(3, 3); e.core.Focus() }
