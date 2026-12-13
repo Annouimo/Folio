@@ -384,7 +384,8 @@ func TestMinimapVerticalResizeUpdatesScrollMaxImmediately(t *testing.T) {
 
 func TestMinimapToggleDoesNotLeaveResizePending(t *testing.T) {
 	var b strings.Builder
-	prose := strings.Repeat("Long continuous prose spanning multiple wrapped lines so width changes reflow offscreen blocks too. ", 4)
+	// Span enough lines for the width change to affect wrapping across font metrics.
+	prose := strings.Repeat("Long continuous prose spanning multiple wrapped lines so width changes reflow offscreen blocks too. ", 12)
 	for i := 0; i < 80; i++ {
 		fmt.Fprintf(&b, "Paragraph %d %s\n\n", i, prose)
 	}

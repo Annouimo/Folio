@@ -323,11 +323,12 @@ func TestTallSequenceDiagramRendersFullWidthAndZoomPreview(t *testing.T) {
 	if !e.mermaidViewer.open || !tt.HasText("时序图") {
 		t.Fatalf("clicking zoom button did not open diagram preview: open=%v", e.mermaidViewer.open)
 	}
+	beforeZoom := e.mermaidViewer.shownScale
 	if err := tt.Click("放大图表"); err != nil {
 		t.Fatal(err)
 	}
-	if e.mermaidViewer.zoom <= 1 {
-		t.Fatalf("expected zoom > 1 after clicking zoom in, got %v", e.mermaidViewer.zoom)
+	if beforeZoom <= 0 || e.mermaidViewer.zoom <= beforeZoom {
+		t.Fatalf("expected zoom to increase from %v, got %v", beforeZoom, e.mermaidViewer.zoom)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
