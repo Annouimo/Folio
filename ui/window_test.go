@@ -422,6 +422,7 @@ func TestRelativeTitle(t *testing.T) {
 	if err := tt.Click("切换侧栏"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(300 * time.Millisecond)
 	if tt.HasText(a.space().Root) || !tt.HasText("AGENTS.md") {
 		t.Fatal("duplicate")
 	}
@@ -470,5 +471,45 @@ func TestSuccessExpires(t *testing.T) {
 	tt.Advance(4 * time.Second)
 	if a.success.Peek() != "" || a.notice.Peek() == "" {
 		t.Fatal("notification lifetime")
+	}
+}
+
+func TestInterruptSidebar(t *testing.T) {
+	for _, j := range []bool{true, false} {
+		for _, reduce := range []bool{true, false} {
+			a := demo(j)
+			tt := u.NewTester(a.View, 1100, 650)
+			tt.SetPreferences(u.Preferences{ReduceMotion: reduce})
+			tt.Frame()
+			ed := a.doc().Editor
+			ed.Restore(markdown.Position{Anchor: 1, Caret: 3})
+			tt.Frame()
+			pos, month := ed.Position(), a.month
+			x := func() float32 {
+				r, ok := tt.Find("文档")
+				if !ok {
+					t.Fatal("missing editor")
+				}
+				return r.X
+			}
+			initial := x()
+			click := func() {
+				if err := tt.Click("切换侧栏"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			click()
+			tt.Advance(60 * time.Millisecond)
+			mid := x()
+			if mid >= initial || (!reduce && mid < 30) || (reduce && mid > 30) {
+				t.Fatal("transition", j, reduce, initial, mid)
+			}
+			click()
+			tt.Advance(time.Second)
+			tt.Frame()
+			if a.hidden || a.doc().Editor != ed || ed.Position() != pos || !a.month.Equal(month) || x() != initial {
+				t.Fatal("lost workspace", j, reduce, ed.Position(), pos, x())
+			}
+		}
 	}
 }

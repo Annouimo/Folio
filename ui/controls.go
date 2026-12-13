@@ -63,7 +63,7 @@ func (a *App) images(d *workspace.Session) func(string) image.Image {
 // 辅助操作不整页替换正文。更多弹出菜单按组放大纲、专注、查找替换，
 // 插图、另存副本、导出 PDF，日记专属的编辑模板，以及设置。按上下文隐藏无关项。
 // 保存与重载放系统文件菜单，保留 ⌘S 和重载确认。刷新放侧栏右键菜单，
-// 移动、重命名、归档放文件树右键菜单。Git 单独用轻量确认浮窗，保持原提交保护。
+// 移动、重命名放文件树右键菜单。Git 单独用轻量确认浮窗，保持原提交保护。
 //
 // 设置从系统应用菜单、⌘, 或更多打开。参考 ArcMD 居中浮窗，使用麦纸与胡桃配色。
 // 固定标题和关闭按钮，单列分组滚动。左侧名称和必要说明，右侧控件，即改即生效。
@@ -85,7 +85,7 @@ func (a *App) controls() {
 		input.Focus()
 	}
 	u.Row().Style(s.Height(60), s.NoShrink(true), s.Padding(0, 24), s.Align(s.Center)).Children(func() {
-		label(map[string]string{"quit": "退出 Folio", "git": "提交并推送", "new": "新建文档", "settings": "偏好设置", "reload": "重新载入", "rename": "移动或重命名", "folder": "新建文件夹", "remove": "移除工作区", "archive": "归档文档"}[a.panel], 18, p.ink)
+		label(map[string]string{"quit": "退出 Folio", "git": "提交并推送", "new": "新建文档", "settings": "偏好设置", "reload": "重新载入", "rename": "移动或重命名", "folder": "新建文件夹", "remove": "移除工作区"}[a.panel], 18, p.ink)
 		u.Spacer()
 		if !a.busy {
 			a.icon("关闭", iconX, func() { a.show("") })
@@ -116,9 +116,6 @@ func (a *App) controls() {
 			case "reload":
 				label("重新载入会丢弃当前未保存的修改。", 15, p.accent)
 				action("放弃修改并载入", func() { a.open(w.Path, false, 3) })
-			case "archive":
-				label("文档将移动到工作区内的隐藏归档目录", 14, p.muted)
-				action("确认归档", func() { a.move(filepath.Join(".folio-archive", time.Now().Format("20060102-150405"), w.Path), true) })
 			case "folder", "new", "rename":
 				submit := func() {
 					path := strings.TrimSpace(a.field.Peek())
@@ -136,7 +133,7 @@ func (a *App) controls() {
 						path += ".md"
 					}
 					if a.panel == "rename" {
-						a.move(path, false)
+						a.move(path)
 					} else {
 						a.open(path, true, 1)
 					}
@@ -150,7 +147,7 @@ func (a *App) controls() {
 		})
 	})
 }
-func (a *App) move(path string, archive bool) {
+func (a *App) move(path string) {
 	w := a.space()
 	d := a.doc()
 	if d.Dirty() || d.Writing {
@@ -163,10 +160,6 @@ func (a *App) move(path string, archive bool) {
 	}
 	w.Path = path
 	d.Path = path
-	if archive {
-		w.Path = ""
-		w.Current = nil
-	}
 	w.Back = nil
 	w.Forward = nil
 	a.show("")

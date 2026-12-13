@@ -27,6 +27,7 @@ files."workspace.go" = { name = "文件夹与日记工作区" }
 files."session.go" = { name = "独立编辑现场" }
 files."save.go" = { name = "本地自动保存与冲突处理" }
 files."session_test.go" = { name = "日记往返、冲突、排他创建与保存基准" }
+files."portable_test.go" = { name = "旧文保护、自动保存与另存往返" }
 
 ["journal"]
 name = "日记"
@@ -43,7 +44,7 @@ files."repository_test.go" = { name = "临时远端、暂存保护与推送重�
 
 ["ui"]
 name = "写作界面"
-files."window.go" = { name = "顶栏、确认浮窗与今日快捷键" }
+files."window.go" = { name = "侧栏过渡、顶栏、确认浮窗与今日快捷键" }
 files."icons.go" = { name = "Lucide 外围图标" }
 files."spaceswitch.go" = { name = "侧栏判向、速度采样、阻尼与分页动画" }
 files."settings.go" = { name = "外观、写作、代码、快捷键与工作区设置" }
@@ -56,8 +57,8 @@ files."window_test.go" = { name = "离屏截图、会话集成测试与帧计时
 
 ["markdown/internal"]
 name = "编辑器内部实现"
-method = "按写作需求维护，来源见 upstream.md"
-columns = ["editor", "document", "textlayout", "canvasinput", "tex", "mermaid", "pdf", "imagecodec", "i18n", "uimenu", "uistate", "bookdoc", "database", "dbview", "fsutil", "mindmap", "pdfdoc", "pinyin", "vault", "whiteboard", "wiki", "uitest"]
+method = "editor 负责输入、导航与可移植导出，document 负责块模型与撤销，来源见 upstream.md"
+columns = ["editor", "document", "textlayout", "canvasinput", "tex", "mermaid", "pdf", "imagecodec", "i18n", "uimenu", "uistate", "uitest"]
 
 ["markdown/licenses"]
 name = "随包分发的源代码、字体与图标许可"

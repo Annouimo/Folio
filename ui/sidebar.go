@@ -157,9 +157,7 @@ func (a *App) side() {
 							})
 						} else {
 							item.ContextMenu(func(m *u.Menu) {
-								for _, op := range []struct{ name, id string }{{"移动或重命名", "rename"}, {"归档…", "archive"}} {
-									m.Item(op.name).OnClick(func() { a.openPanel(entry.Path, false, 1, op.id) })
-								}
+								m.Item("移动或重命名").OnClick(func() { a.openPanel(entry.Path, false, 1, "rename") })
 								m.Separator()
 								m.Item("刷新").OnClick(a.refresh)
 							})

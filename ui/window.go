@@ -102,18 +102,22 @@ func (a *App) View() {
 		p := a.p
 		w := a.space()
 		d := a.doc()
+		// 只更新裁剪宽度，保持编辑器和月历在过渡过程中挂载。
+		expanded := u.NewSignal(w != nil && !a.hidden)
+		dock := u.AnimateTo(func() float32 {
+			if expanded.Get() {
+				return rail
+			}
+			return 10
+		}, u.Animation{Duration: 190 * time.Millisecond, Ease: u.EaseOut})
 		u.Themed(a.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.bar)).Children(func() {
 			u.Row().Style(s.Height(46), s.Align(s.Center), s.Padding(0, 12, 0, 0), s.NoShrink(true)).Children(func() {
-				left := float32(rail)
-				if a.hidden || w == nil {
-					left = 128
-				}
-				u.Row().DragWindow().Style(s.Width(left-44), s.Height(46))
+				u.Row().DragWindow().Style(s.Width(func() float32 { return max(128, dock.Get()) - 44 }), s.Height(46))
 				if w != nil {
 					a.icon("切换侧栏", iconSidebar, func() {
 						if a.available() {
 							a.hidden = !a.hidden
-							a.redraw()
+							expanded.Set(!a.hidden)
 						}
 					})
 				} else {
@@ -150,14 +154,15 @@ func (a *App) View() {
 				}
 			})
 			u.Row().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 10, 10, 0)).Children(func() {
-				width := l.width - 10
+				width := l.width - 20
 				if w != nil && !a.hidden {
-					a.strip()
-					width -= rail
-				} else {
-					u.Box().Style(s.Width(10))
-					width -= 10
+					width = l.width - 10 - rail
 				}
+				u.Column().Style(s.Width(dock.Get), s.NoShrink(true), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+					if w != nil {
+						u.Show(func() bool { return dock.Get() > 10 }, func() { u.Column().Style(s.Width(rail), s.Height(s.Fill)).Children(a.strip) })
+					}
+				})
 				u.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Radius(15), s.Background(p.paper), s.Overflow(s.Clip)).Children(func() {
 					if d == nil {
 						a.empty()
