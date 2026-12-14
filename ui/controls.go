@@ -422,7 +422,7 @@ func (a *App) more(m *u.Menu) {
 		})
 		m.Separator()
 	}
-	m.Item("设置…").Trailing("⌘,").OnClick(a.SettingsPanel)
+	m.Item("设置…").Trailing(commandKey(",")).OnClick(a.SettingsPanel)
 }
 func (a *App) SettingsPanel() { a.show("settings") }
 func (a *App) SaveDocument() {

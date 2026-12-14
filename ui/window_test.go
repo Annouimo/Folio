@@ -855,3 +855,17 @@ func TestPhasedPager(t *testing.T) {
 		t.Fatal("release or momentum")
 	}
 }
+
+func TestReopenAndCommandHints(t *testing.T) {
+	a := New("")
+	if a.CanReopen() != (u.Cmd == u.Super) {
+		t.Fatal("unregistered shortcut")
+	}
+	a.registered = true
+	if !a.CanReopen() {
+		t.Fatal("registered shortcut")
+	}
+	if u.Cmd == u.Ctrl && commandKey("J") != "Ctrl+J" {
+		t.Fatal(commandKey("J"))
+	}
+}

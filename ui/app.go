@@ -63,6 +63,7 @@ type App struct {
 	success             *u.Signal[string]
 	pending             *git.Review
 	readyQuit           bool
+	registered          bool
 	queued              map[*workspace.Session]*pendingSave
 }
 
@@ -152,9 +153,12 @@ func (a *App) remember() {
 }
 func (a *App) hotkey() {
 	mygo.GlobalShortcut.UnregisterAll()
+	a.registered = false
 	if !a.DisableHotkey {
 		if err := mygo.GlobalShortcut.Register(a.Hotkey, func() { a.Window.Show(); a.Window.Focus(); a.post(a.today) }); err != nil {
-			a.warn(fmt.Errorf("全局快捷键不可用，仍可在窗口内使用 ⌘J。%w", err))
+			a.warn(fmt.Errorf("全局快捷键不可用，仍可在窗口内使用 %s。%w", commandKey("J"), err))
+		} else {
+			a.registered = true
 		}
 	}
 }
@@ -377,7 +381,7 @@ func (a *App) openPanel(p string, create bool, history int, panel string) {
 		}
 		if d.Dirty() && history != 3 {
 			if a.Manual {
-				a.notice.Set("请先按 ⌘S 保存当前文档")
+				a.notice.Set("请先按 " + commandKey("S") + " 保存当前文档")
 				return
 			}
 			a.save(d, func() {
@@ -561,3 +565,11 @@ func (a *App) Quit() bool {
 	return true
 }
 func (a *App) Closing() bool { a.remember(); return a.readyQuit }
+
+func (a *App) CanReopen() bool { return u.Cmd == u.Super || a.registered }
+func commandKey(key string) string {
+	if u.Cmd == u.Super {
+		return "⌘" + key
+	}
+	return "Ctrl+" + key
+}

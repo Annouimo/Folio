@@ -16,7 +16,7 @@ package main
 // 应用接收文档变更并安排自动保存，用户主动请求时才提交并推送。
 //
 // 首次启动引导添加工作区。再次启动恢复上次工作区、文档、光标和滚动位置。
-// ⌘W 关闭窗口，保留应用和已启用的全局 ⌘J。再次唤起时恢复窗口。
+// 只有能通过系统或全局快捷键唤回时才隐藏窗口，否则走保存退出流程。
 // ⌘Q 处理待保存内容后完全退出并释放全局快捷键。保存失败时保留正文供用户处理。
 // 不设置常驻菜单栏图标。
 
@@ -57,11 +57,20 @@ func main() {
 			{Label: "Folio", Submenu: []*mygo.MenuItem{item("设置…", "CmdOrCtrl+Comma", a.SettingsPanel), {Role: mygo.RoleQuit}}},
 			{Label: "文件", Submenu: []*mygo.MenuItem{item("保存", "CmdOrCtrl+S", a.SaveDocument), item("重新载入…", "", a.ReloadDocument)}},
 			{Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu}}))
-		a.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Folio", Width: 1180, Height: 800, MinWidth: 760, MinHeight: 480, StateKey: "folio", TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 18, Y: 16}, Content: view.View(a.View)})
+		opts := mygo.WindowOptions{Title: "Folio", Width: 1180, Height: 800, MinWidth: 760, MinHeight: 480, StateKey: "folio", Content: view.View(a.View)}
+		if view.Cmd == view.Super {
+			opts.TitleBarStyle = mygo.TitleBarHidden
+			opts.TrafficLightPosition = &mygo.Point{X: 18, Y: 16}
+		}
+		a.Window = mygo.NewWindow(opts)
 		a.Window.OnClose(func(e *mygo.CloseEvent) {
 			if !a.Closing() {
 				e.PreventDefault()
-				a.Window.Hide()
+				if a.CanReopen() {
+					a.Window.Hide()
+				} else {
+					mygo.App.Quit()
+				}
 			}
 		})
 		a.Start()

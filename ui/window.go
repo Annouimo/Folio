@@ -10,6 +10,7 @@ package ui
 import (
 	"github.com/Annouimo/Folio/journal"
 	"github.com/Annouimo/Folio/markdown"
+	"github.com/egoist/mygo"
 
 	s "github.com/egoist/mygo/style"
 	u "github.com/egoist/mygo/ui"
@@ -80,10 +81,10 @@ func (a *App) View() {
 			a.show("new")
 		}
 	})
+	u.Shortcut(u.Cmd, u.KeyQ, mygo.App.Quit)
 	u.Shortcut(u.Cmd, u.KeyW, func() {
 		if a.Window != nil {
-			a.remember()
-			a.Window.Hide()
+			a.Window.Close()
 		}
 	})
 	type layout struct {
@@ -244,9 +245,9 @@ func (a *App) empty() {
 		} else {
 			label("选择一篇 Markdown 文档", 18, a.p.muted)
 			if !a.space().Journal {
-				a.button("新建文档   ⌘N", func() { a.show("new") }, true)
+				a.button("新建文档   "+commandKey("N"), func() { a.show("new") }, true)
 			} else {
-				a.button("打开今天   ⌘J", a.today, true)
+				a.button("打开今天   "+commandKey("J"), a.today, true)
 			}
 		}
 	})

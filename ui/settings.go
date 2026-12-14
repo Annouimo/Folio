@@ -88,7 +88,7 @@ func (a *App) settings() {
 	toggle("自动换行", &o.NoWrap, true)
 	toggle("粘贴时格式化代码", &o.NoFormat, true)
 	group("快捷键")
-	label("全局快捷键不可用时，仍可在窗口内按 ⌘J。", 12, p.muted)
+	label("全局快捷键不可用时，仍可在窗口内按 "+commandKey("J")+"。", 12, p.muted)
 	toggle("全局打开今日日记", &a.DisableHotkey, true)
 	row("录入快捷键", func() {
 		k, _ := u.ParseKeyShortcut(a.Hotkey)
