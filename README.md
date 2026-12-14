@@ -4,14 +4,20 @@ Folio 是一款以日记为核心的本地 Markdown 写作应用。正文直接�
 
 ## 下载与安装
 
-Folio 1.0.0 支持 macOS 13 及以上。打开苹果菜单中的「关于本机」，按芯片选择一份镜像。
+Folio 1.1.0 支持 macOS 13 及以上。打开苹果菜单中的「关于本机」，按芯片选择一份镜像。
 
 | 关于本机 | 安装包 |
 | --- | --- |
-| Apple M 系列 | `Folio-1.0.0-macOS-arm64.dmg` |
-| Intel 处理器 | `Folio-1.0.0-macOS-x86_64.dmg` |
+| Apple M 系列 | `Folio-1.1.0-macOS-arm64.dmg` |
+| Intel 处理器 | `Folio-1.1.0-macOS-x86_64.dmg` |
 
-验收期间从 [GitHub Actions](https://github.com/Annouimo/Folio/actions/workflows/macos-candidate.yml) 中选择对应提交的成功构建，登录后下载对应架构的 Artifact。解压后，保留 DMG 和同批次的 `SHA256SUMS`。
+从 [Release](https://github.com/Annouimo/Folio/releases/latest) 下载对应包和同批 SHA256SUMS。
+
+Windows x64（实验性）请用 PowerShell 的 `Get-FileHash 文件名 -Algorithm SHA256` 对照 SHA256SUMS。ZIP 未签名，确认来源后完整解压，运行 Folio.exe。提交与推送需要 Git for Windows，写作不依赖 Git。
+
+Linux amd64（实验性）需要 GTK 4.14+ 和中文字体。用 `sha256sum 文件名` 核对后解压到独立目录，运行 `./folio`。Windows 和 Linux 用 Ctrl 替代下文的 ⌘。无法通过系统或全局快捷键唤回时，关闭窗口会先处理待保存内容再退出。
+
+### macOS 校验与安装
 
 在终端切换到解压目录，按实际下载的架构执行其中一条命令，确认输出包含对应文件名和 `OK`。
 
@@ -56,7 +62,7 @@ grep 'x86_64.dmg$' SHA256SUMS | shasum -a 256 -c -
 
 ## 从源码运行
 
-需要 Go 1.27.3。应用优先支持 macOS，Linux 离屏测试需要系统字体和 Pango。根模块用本地 replace 引入编辑器，编辑器不依赖根模块。
+需要 Go 1.27.3。MyGo v1.0.0-beta.13，Linux 离屏测试需要系统字体和 Pango。根模块用本地 replace 引入编辑器，编辑器不依赖根模块。
 
 ~~~sh
 go run .
