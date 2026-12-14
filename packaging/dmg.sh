@@ -34,6 +34,9 @@ build_one() (
   codesign --verify --strict --verbose=2 "$installed"
   exe="$installed/Contents/MacOS/Folio"
   test -x "$exe"
+  go version -m "$exe" > "$work/build.txt"
+  grep mygo_noinspector "$work/build.txt"
+  grep -F "vcs.revision=$(git rev-parse HEAD)" "$work/build.txt"
   actual=$(lipo -archs "$exe")
   echo "$name: $actual"
   test "$actual" = "$arch"

@@ -59,7 +59,7 @@ info = dict(CFBundleIdentifier="io.github.annouimo.Folio", CFBundleName="Folio",
 
 goarch = "amd64" if args.arch == "x86_64" else "arm64"
 subprocess.run(
-    ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", exe, "."],
+    ["go", "build", "-tags=mygo_noinspector", "-trimpath", "-ldflags=-s -w", "-o", exe, "."],
     env=dict(os.environ, GOOS="darwin", GOARCH=goarch, CGO_ENABLED="0"),
     check=True,
 )

@@ -1,0 +1,14 @@
+{
+  "name": "Folio",
+  "slug": "folio",
+  "version": "1.1.0",
+  "identifier": "io.github.annouimo.Folio",
+  "icon": "packaging/icon.png",
+  "main": ".",
+  "out": "dist",
+  "resources": [
+    "markdown/licenses",
+    "markdown/upstream.md",
+    "THIRD_PARTY.md"
+  ]
+}
