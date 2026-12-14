@@ -35,10 +35,11 @@ func runIndex(root, index string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-C", root}, args...)...)
+	configureProcess(cmd)
 	// 从终端启动时也不能继承另一个仓库或索引。
 	for _, env := range os.Environ() {
 		key, _, _ := strings.Cut(env, "=")
-		switch key {
+		switch strings.ToUpper(key) {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE":
 			continue
 		}

@@ -20,7 +20,10 @@ func TestJournalDefaults(t *testing.T) {
 	}
 }
 func TestScopeAndRetry(t *testing.T) {
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "中文 工作区")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	remote := t.TempDir()
 	call := func(args ...string) string {
 		v, err := run(root, args...)
