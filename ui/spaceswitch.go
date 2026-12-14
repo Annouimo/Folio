@@ -61,14 +61,14 @@ type pager struct {
 	now             time.Time
 	queued, reduced bool
 
-	swipe    float32
-	axis     int
-	sx, sy   float32
-	travel   float32
-	samples  []swipeSample
-	last     time.Time
-	momentum bool
-	spring   *pagerSpring
+	swipe            float32
+	axis             int
+	sx, sy           float32
+	travel           float32
+	samples          []swipeSample
+	last             time.Time
+	momentum, phased bool
+	spring           *pagerSpring
 
 	velocity float64
 }
@@ -93,18 +93,46 @@ func (a *App) pagerSettle(index int, from float64) {
 }
 func (a *App) pagerScroll(ev ui.ScrollEvent, now time.Time) bool {
 	p := &a.pager
-	fresh := p.axis == axisNone || now.Sub(p.last) > swipeLift || !ev.Momentum && p.momentum
-	p.last, p.momentum = now, ev.Momentum
-	if fresh {
+	if p.phased && ev.Momentum {
+		return p.axis == axisDone || p.axis == axisHorizontal
+	}
+	switch ev.Phase {
+	case ui.ScrollBegan:
 		if p.axis == axisHorizontal {
-			a.endSwipe()
+			p.swipe = 0
 		}
-		if ev.Momentum {
-			p.axis = axisNone // the coasting of a gesture someone else took
+		p.phased, p.axis, p.sx, p.sy = true, axisUndecided, 0, 0
+	case ui.ScrollCanceled, ui.ScrollEnded:
+		if !p.phased || p.axis != axisHorizontal {
+			p.axis = axisVertical
 			return false
 		}
-		p.axis, p.sx, p.sy = axisUndecided, 0, 0
+		if ev.Phase == ui.ScrollCanceled {
+			p.axis, p.swipe, p.spring = axisDone, 0, nil
+		} else {
+			a.trackSwipe(ev.DX, now)
+			a.endSwipe()
+		}
+		return true
+	case ui.ScrollMoved:
+		if !p.phased || p.axis == axisDone {
+			return false
+		}
+	default:
+		fresh := p.phased || p.axis == axisNone || now.Sub(p.last) > swipeLift || !ev.Momentum && p.momentum
+		p.phased = false
+		if fresh {
+			if p.axis == axisHorizontal {
+				a.endSwipe()
+			}
+			if ev.Momentum {
+				p.axis = axisNone
+				return false
+			}
+			p.axis, p.sx, p.sy = axisUndecided, 0, 0
+		}
 	}
+	p.last, p.momentum = now, ev.Momentum
 	switch p.axis {
 	case axisHorizontal:
 		if ev.Momentum {
@@ -207,7 +235,7 @@ func (a *App) animate(c *ui.Context) {
 	p := &a.pager
 	p.now = c.Now()
 	p.reduced = c.Preferences().ReduceMotion
-	if p.axis == axisHorizontal && p.now.Sub(p.last) >= swipeLift {
+	if !p.phased && p.axis == axisHorizontal && p.now.Sub(p.last) >= swipeLift {
 		a.endSwipe()
 	}
 	a.advanceTurn()
@@ -226,7 +254,7 @@ func (a *App) animate(c *ui.Context) {
 		x = 0
 	}
 	a.offset.Set(x)
-	if (p.moving() || p.turn != nil && !p.turn.start.IsZero()) && !p.queued {
+	if (p.spring != nil || !p.phased && p.moving() || p.turn != nil && !p.turn.start.IsZero()) && !p.queued {
 		p.queued = true
 		c.After(time.Second/60, func() { p.queued = false; a.animate(c) })
 	}

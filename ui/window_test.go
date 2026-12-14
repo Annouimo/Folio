@@ -813,3 +813,45 @@ func TestHistoryAutosavesWithoutFurtherInput(t *testing.T) {
 		})
 	}
 }
+
+func TestPhasedPager(t *testing.T) {
+	a := demo(true)
+	a.Spaces = append(a.Spaces, demo(false).space())
+	now := time.Now()
+	send := func(phase u.ScrollPhase, x, y float32) {
+		now = now.Add(time.Second)
+		a.pager.now = now
+		a.pagerScroll(u.ScrollEvent{Precise: true, Phase: phase, DX: x, DY: y}, now)
+	}
+	for _, c := range []struct {
+		x, y float32
+		end  u.ScrollPhase
+	}{
+		{200, 0, u.ScrollCanceled}, {12, 0, u.ScrollEnded}, {0, 200, u.ScrollEnded},
+	} {
+		send(u.ScrollBegan, 0, 0)
+		send(u.ScrollMoved, c.x, c.y)
+		send(c.end, 0, 0)
+		if a.pager.turn != nil || a.Active != 0 || a.pager.swipe != 0 {
+			t.Fatal(c)
+		}
+	}
+	send(u.ScrollBegan, 0, 0)
+	send(u.ScrollMoved, 200, 0)
+	send(u.ScrollMoved, -195, 0)
+	send(u.ScrollEnded, 0, 0)
+	if a.pager.turn != nil {
+		t.Fatal("reversal")
+	}
+	send(u.ScrollBegan, 0, 0)
+	send(u.ScrollMoved, 200, 0)
+	if a.pager.turn != nil || a.pager.swipe == 0 {
+		t.Fatal("preview")
+	}
+	send(u.ScrollEnded, 0, 0)
+	turn := a.pager.turn
+	a.pagerScroll(u.ScrollEvent{Momentum: true, DX: 200}, now)
+	if turn == nil || a.pager.turn != turn {
+		t.Fatal("release or momentum")
+	}
+}
