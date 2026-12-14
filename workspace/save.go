@@ -28,7 +28,7 @@ type Baseline struct {
 }
 
 func valid(p string) bool {
-	if !filepath.IsLocal(p) || filepath.Clean(p) != p || p == "." {
+	if !filepath.IsLocal(p) || filepath.Clean(p) != filepath.FromSlash(p) || p == "." {
 		return false
 	}
 	for _, s := range strings.Split(filepath.ToSlash(p), "/") {
@@ -45,7 +45,7 @@ func checkDirs(r *os.Root, path string) error {
 		return os.ErrInvalid
 	}
 	dir := "."
-	for _, part := range strings.Split(path, string(filepath.Separator)) {
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
 		dir = filepath.Join(dir, part)
 		info, err := r.Lstat(dir)
 		if errors.Is(err, os.ErrNotExist) {

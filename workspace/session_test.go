@@ -13,7 +13,10 @@ import (
 const date = "2026/12/2026-12-12.md"
 
 func TestJournal(t *testing.T) {
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "中文 工作区")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	os.WriteFile(filepath.Join(root, "template.md"), []byte("# {{date}}\n\n写{{cursor}}吧"), 0600)
 	d, err := Open(root, date, true, false)
 	if err != nil {
