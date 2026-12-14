@@ -140,6 +140,15 @@ func Save(root, p string, base Baseline, text string) (Baseline, error) {
 	if err == nil {
 		err = f.Sync()
 	}
+	// Windows 只保留只读属性。用同一文件句柄取得落盘权限，
+	// 避免下次保存把权限映射误判为外部修改。
+	if err == nil {
+		var info os.FileInfo
+		info, err = f.Stat()
+		if err == nil {
+			mode = info.Mode().Perm()
+		}
+	}
 	ce := f.Close()
 	if err == nil {
 		err = ce

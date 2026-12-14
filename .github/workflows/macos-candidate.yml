@@ -178,7 +178,7 @@ jobs:
         run: |
           set -eu
           git --version
-          go test ./git ./workspace ./ui -run 'TestScopeAndRetry|TestJournal$|TestNestedTree|TestReopenAndCommandHints|TestPhasedPager'
+          go test ./git ./workspace ./ui -run 'TestLockedFileRetry|TestScopeAndRetry|TestJournal$|TestNestedTree|TestReopenAndCommandHints|TestPhasedPager'
           go tool mygo build -platform windows/amd64 -skip-installer
       - name: Verify extracted program
         shell: pwsh
