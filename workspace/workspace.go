@@ -41,7 +41,7 @@ func Tree(root string, expanded map[string]bool) ([]Entry, error) {
 	var out []Entry
 	var walk func(string, int) error
 	walk = func(dir string, depth int) error {
-		items, err := fs.ReadDir(r.FS(), dir)
+		items, err := fs.ReadDir(r.FS(), filepath.ToSlash(dir))
 		if err != nil {
 			return err
 		}

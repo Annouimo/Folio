@@ -193,3 +193,18 @@ func TestExternalMoveAndReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedTree(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join("笔记", "第一 章")
+	if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Save(root, filepath.Join(dir, "正文.md"), Baseline{}, "中文\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := Tree(root, map[string]bool{"笔记": true, dir: true})
+	if err != nil || len(entries) != 3 || entries[2].Depth != 2 {
+		t.Fatal(entries, err)
+	}
+}
