@@ -1,14 +1,14 @@
 ["."]
 name = "Folio"
-method = "本地 Markdown · 日记与写作"
+description = "本地 Markdown · 日记与写作"
 columns = ["markdown", "ui", "workspace"]
 files."main.go" = { name = "应用边界与数据去向" }
 
 ["markdown"]
 name = "编辑器"
-method = "源自 ArcMD · 独立维护"
-files."doc.go" = { name = "移植取舍", method = "保留、改动与移除" }
-files."editor.go" = { name = "编辑与导出", method = "已确认输入的快照" }
+description = "源自 ArcMD · 独立维护"
+files."doc.go" = { name = "移植取舍", description = "保留、改动与移除" }
+files."editor.go" = { name = "编辑与导出", description = "已确认输入的快照" }
 
 ["markdown/internal"]
 name = "排版与文档模型"
@@ -16,23 +16,23 @@ leaf = true
 
 ["ui"]
 name = "写作界面"
-files."app.go" = { name = "会话与自动保存", method = "停笔合并 · 按版本确认" }
-files."spaceswitch.go" = { name = "工作区切换", method = "侧栏预览 · 正文交接" }
-files."controls.go" = { name = "文件与外部链接", method = "本地图片 · 系统打开网页" }
+files."app.go" = { name = "会话与自动保存", description = "停笔合并 · 按版本确认" }
+files."spaceswitch.go" = { name = "工作区切换", description = "侧栏预览 · 正文交接" }
+files."controls.go" = { name = "文件与外部链接", description = "本地图片 · 系统打开网页" }
 files."sidebar.go" = { name = "月历与文件树" }
 
 ["workspace"]
 name = "文件与会话"
-files."session.go" = { name = "文档现场", method = "每个工作区独立保留" }
-files."save.go" = { name = "写入保护", method = "复查磁盘 · 安全替换" }
+files."session.go" = { name = "文档现场", description = "每个工作区独立保留" }
+files."save.go" = { name = "写入保护", description = "复查磁盘 · 安全替换" }
 
 ["journal"]
 name = "日记"
-method = "按年月定位 · 缺记才用模板"
+description = "按年月定位 · 缺记才用模板"
 leaf = true
 
 ["git"]
 name = "提交与推送"
-method = "手动触发 · 系统 Git"
+description = "手动触发 · 系统 Git"
 leaf = true
 files."commit.go" = { name = "提交范围与推送重试" }
